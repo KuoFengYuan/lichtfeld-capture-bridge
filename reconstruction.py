@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run reconstruction outside the GUI thread. Importing a result is a separate action."""
+"""Prepare a dataset off the UI thread, leaving import and project saves to Studio."""
 
 import os
 from pathlib import Path
 import re
+import signal
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 from . import bridge
 from .providers import run_provider
@@ -69,16 +71,27 @@ def run_command(cmd, log, cancel, *, status=None):
         raise InterruptedError("Cancelled")
     with log.open("wb") as output, log.open("rb") as reader, subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+            start_new_session=os.name == "posix",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
         while proc.poll() is None:
             if status:
                 read_progress(reader, status)
             if cancel.wait(0.15):
-                proc.terminate()
+                # A refinement command can own a COLMAP subprocess.
+                if os.name == "posix":
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    proc.terminate()
                 try:
                     proc.wait(timeout=4)
                 except subprocess.TimeoutExpired:
-                    proc.kill()
+                    if os.name == "posix":
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
                 raise InterruptedError("Cancelled")
         if status:
             read_progress(reader, status)
@@ -110,14 +123,24 @@ def as_movie(folder, job, rate, cancel):
     return movie
 
 
+def adjacent_workspace(source):
+    path = Path(source).expanduser().absolute()
+    if not path.name or path.name == "..":
+        raise ValueError("Choose a source.")
+    return path.with_name(path.name + ".lichtfeld")
+
+
 def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, provider=None,
-                checkpoint="", acknowledged=False, avoid_seams=False, start=0):
+                checkpoint="", acknowledged=False, avoid_seams=False, start=0, enhancement="none"):
     if cancel.is_set():
         raise InterruptedError("Cancelled")
-    if not source.strip() or not parent.strip():
-        raise ValueError("Choose a source and a workspace.")
+    if not source.strip():
+        raise ValueError("Choose a source.")
     path = Path(source).expanduser().resolve(strict=True)
-    workspace = Path(parent).expanduser().resolve()
+    workspace = Path(parent).expanduser() if parent.strip() else adjacent_workspace(source)
+    if not parent.strip() and workspace.is_symlink():
+        raise ValueError("Choose a custom workspace instead of a symbolic link.")
+    workspace = workspace.resolve()
     if workspace.exists() and not workspace.is_dir():
         raise ValueError("Choose a directory for the workspace.")
     if path.is_dir() and workspace.is_relative_to(path):
@@ -135,12 +158,12 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
     if native:
         command = host_command()
     workspace.mkdir(parents=True, exist_ok=True)
-    job = Path(tempfile.mkdtemp(prefix="capture-", dir=workspace))
+    job = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=workspace))
     spherical = mode in ("spherical", "panorama")
     if not native and provider is None:
         result = export_dataset(engine, path, job, mode, fps, limit, cancel, status, run_command,
                                 checkpoint=checkpoint, acknowledged=acknowledged, avoid_seams=avoid_seams,
-                                start=start)
+                                start=start, enhancement=enhancement)
         if cancel.is_set():
             raise InterruptedError("Cancelled")
         return validate_dataset(result), job

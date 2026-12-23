@@ -13,9 +13,13 @@ from .providers import PREFIX, resolve_worker
 from .reconstruction import reconstruct, validate_dataset
 
 
+def empty_project(host):
+    return not (host.project_is_dirty() or host.project_has_path()
+                or host.has_scene() or host.has_trainer())
+
+
 def require_empty_project(host):
-    if (host.project_is_dirty() or host.project_has_path()
-            or host.has_scene() or host.has_trainer()):
+    if not empty_project(host):
         raise RuntimeError("Save your work and open an empty project before importing.")
 
 
@@ -28,21 +32,26 @@ class Workflow:
         self.message = "Select a capture or an existing COLMAP folder."
         self.dataset = self.job = self.output = None
         self.generation = None
+        self.auto_generation = self.project = self.saved_uuid = None
+        self.source_name = ""
         self.history = deque(maxlen=6)
         self.started = self.finished = None
         self.views = ""
 
     @property
     def busy(self):
-        return self.state in ("working", "loading", "starting", "training")
+        return self.state in ("working", "loading", "saving", "listing", "starting", "training")
 
     def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint="",
-                acknowledged=False, avoid_seams=False, start=0):
+                acknowledged=False, avoid_seams=False, start=0, enhancement="none"):
         if self.busy or host.is_training_active():
             raise RuntimeError("Finish the current operation first.")
         worker = resolve_worker(host, engine) if mode != "dataset" and engine.startswith(PREFIX) else None
         self.cancel.clear()
         self.dataset = self.job = self.output = self.generation = None
+        self.project = self.saved_uuid = None
+        self.source_name = Path(source).name[:40] if mode != "dataset" else ""
+        self.auto_generation = host.get_scene_generation() if self.source_name and empty_project(host) else None
         self.history.clear()
         self.views = ""
         self.started, self.finished = time.monotonic(), None
@@ -54,7 +63,8 @@ class Workflow:
             try:
                 result = reconstruct(mode, source, workspace, engine, fps, limit,
                                      self.cancel, status, provider=worker, checkpoint=checkpoint,
-                                     acknowledged=acknowledged, avoid_seams=avoid_seams, start=start)
+                                     acknowledged=acknowledged, avoid_seams=avoid_seams, start=start,
+                                     enhancement=enhancement)
                 self.events.put(("prepared", result))
             except Exception as exc:
                 self.events.put(("failed", str(exc)))
@@ -83,19 +93,68 @@ class Workflow:
         validate_dataset(self.dataset)
         self.job.mkdir(parents=True, exist_ok=True)
         self.output = Path(tempfile.mkdtemp(prefix="training-", dir=self.job))
+        self.saved_uuid = None
+        self.project = (self.output / f"{self.source_name}-{self.job.name}.licht"
+                        if self.source_name else None)
         # Model-derived seed points may have no feature tracks.
         host.load_file(str(self.dataset), is_dataset=True, min_track_length=0,
                        output_path=str(self.output))
         self.since = time.monotonic()
         self.state, self.message = "loading", "Waiting for Studio to load the training images"
 
+    def save_preview(self, host):
+        self.state, self.message = "ready", "Review the scene and Studio training settings."
+        if self.project is None:
+            return
+        try:
+            if (not host.project_has_path() and not host.is_training_active()
+                    and not self.project.exists() and not self.project.is_symlink()
+                    and host.project_save_as(str(self.project), wait=False)):
+                self.since = time.monotonic()
+                self.state, self.message = "saving", "Saving the Studio project"
+                return
+        except (OSError, RuntimeError, ValueError):
+            pass
+        self.message = "Scene loaded. Use Save As to keep the project."
+        self.project = None
+
+    def list_project(self, host):
+        """Register only the new .licht, using Studio's single-project drop handler."""
+        path = str(self.project)
+        try:
+            if self.state == "saving":
+                self.state, self.message = "listing", "Adding the project to Studio"
+                self.since = time.monotonic()
+                if not host.ui.is_panel_enabled("lfs.asset_manager"):
+                    host.ui.set_panel_enabled("lfs.asset_manager", True)
+            panel = host.ui.get_panel_object("lfs.asset_manager")
+            # A lazily mounted Projects panel loads its catalog asynchronously.
+            entry = panel and panel.catalog_entry_for_path(path)
+            if not entry:
+                if panel and panel.native_file_drop(path):
+                    entry = panel.catalog_entry_for_path(path)
+                elif time.monotonic() - self.since < 10:
+                    return
+            if entry:
+                self.state, self.message = "ready", "Review the scene and Studio training settings."
+                return
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            pass
+        self.state, self.message = "ready", "Project saved. Drag the .licht file into Projects to list it."
+
     def matches(self, host):
         if not host.has_trainer():
             return False
         params = host.dataset_params()
-        return (Path(params.data_path).resolve() == self.dataset
-                and Path(params.output_path).resolve() == self.output
-                and self.generation == host.get_scene_generation())
+        if (Path(params.data_path).resolve() != self.dataset
+                or Path(params.output_path).resolve() != self.output):
+            return False
+        # Editing the iteration schedule also bumps Studio's scene generation.
+        # Once saved, the master project has a stable identity across such edits.
+        if self.saved_uuid:
+            return (host.project_uuid() == self.saved_uuid
+                    and Path(host.project_path() or "").resolve() == self.project)
+        return self.generation == host.get_scene_generation()
 
     def train(self, host):
         if (self.state != "ready" or not self.matches(host) or host.is_training_active()
@@ -136,14 +195,37 @@ class Workflow:
             if event == "prepared" and not self.cancel.is_set():
                 self.dataset, self.job = data
                 self.state, self.message = "prepared", "COLMAP dataset prepared. Import into an empty project."
+                if self.auto_generation is not None and self.auto_generation == host.get_scene_generation():
+                    try:
+                        self.load(host)
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        self.message = str(exc)
             else:
                 self.state, self.message = "idle", "Cancelled" if self.cancel.is_set() else data
         if self.state == "loading":
             self.generation = host.get_scene_generation()
             if host.trainer_state().lower() == "ready" and self.matches(host):
-                self.state, self.message = "ready", "Review the scene and Studio training settings."
+                self.save_preview(host)
             elif host.trainer_state().lower() == "error" or time.monotonic() - self.since > 180:
                 self.state, self.message = "prepared", "Import incomplete. Check the Studio log and scene."
+        elif self.state == "saving":
+            write = host.project_poll_write()
+            if not self.matches(host):
+                self.state, self.message = "prepared", "The scene or output changed. Import again to train."
+            elif write["running"] and time.monotonic() - self.since < 180:
+                return
+            elif (write["running"] or write["error"] or not write["path"]
+                  or Path(write["path"]).resolve() != self.project or not self.project.is_file()):
+                self.state, self.message = "ready", "Scene loaded. Use Save As to keep the project."
+                self.project = None
+            else:
+                self.saved_uuid = host.project_uuid()
+                self.list_project(host)
+        elif self.state == "listing":
+            if self.matches(host):
+                self.list_project(host)
+            else:
+                self.state, self.message = "prepared", "The scene or output changed. Import again to train."
         elif self.state == "ready" and not self.matches(host):
             self.state, self.message = "prepared", "The scene or output changed. Import again to train."
         elif self.state in ("starting", "training"):

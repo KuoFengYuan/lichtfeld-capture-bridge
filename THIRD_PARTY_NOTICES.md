@@ -51,3 +51,43 @@ For custom models, check the terms for code, weights and outputs separately. Thi
 [COLMAP](https://colmap.github.io/format.html) defines the dataset format. Development uses [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt) (BSD) and [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) (MIT-CMU) for projection, export and the optional synthetic generator.
 
 GoPro Player and Insta360 Studio are vendor products under their respective terms. This plugin does not bundle or automate them. [Insta360 X5 file formats](https://onlinemanual.insta360.com/x5/en-us/operating-tutorials/storage/fileformat) and [X6 transfer guidance](https://onlinemanual.insta360.com/x6/en-us/camera/file-transfer-footage-management/connecting-to-studio-and-transferring-files) are operational references. Use recordings you are entitled to process. Keep people, location metadata, reconstruction outputs and logs private unless sharing is authorized.
+
+## Optional enhancements
+
+- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). The worker prepares a binary prior and calls the external tool without changes.
+- [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). The worker redirects model loading to local files and filters correspondences before triangulation. Check the encoder terms separately.
+
+## Wietrznia
+
+[Tomasz Nycz, Wietrznia](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [MIT](https://github.com/merkato/odm_wietrznia/blob/f303c72a45dae2074348cfddad59b701d253a763/LICENSE.md). The README animation uses 48 rotated or resized aerial views with metadata removed. It shows Meta LoopMap's reconstruction and a refined 3DGS scene trained in LichtFeld Studio. Research terms above apply.
+
+- Training and rendering · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later), [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0), FFmpeg.
+- Presentation reference · [Draftmode25, FeedForward for LichtFeld Studio](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/README.md#from-video-to-gaussian-splat) (GPL-3.0). Only the idea of showing successive stages informed this preview. All camera paths and frames were produced independently.
+
+<details>
+<summary>Original dataset license</summary>
+
+```text
+MIT License
+
+Copyright (c) 2019 Tomasz Nycz
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+</details>

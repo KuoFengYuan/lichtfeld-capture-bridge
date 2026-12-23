@@ -60,7 +60,46 @@ export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
 | Insta360 X5／X6 | 實驗性 `.insv` 僅限 **Studio SLAM**，需保留校正資訊及配套檔案。模型推論請先匯出已拼接的 MP4。 |
 | COLMAP 資料集 | 指定含 `images/` 及 `sparse/0/` 或 `sparse/` 的根目錄。cameras、images 和 points3D 皆須有資料，且同為文字或二進位格式。 |
 
-工作目錄應放在來源目錄外。每次重建各自建立新目錄。先匯入空白專案，再另按「開始訓練」。若有輸出衝突、參數錯誤或鏡頭畸變問題，請先在 Studio 處理。失敗或取消後可能保留紀錄和部分結果。
+### 專案目錄
+
+按**開始重建**，系統會在來源檔案或資料夾旁建立獨立目錄。來源唯讀或需改用其他磁碟時，勾選**自訂工作目錄**。請一起保留資料集和專案，每次匯入都會建立新的訓練目錄。
+
+```text
+flight.mp4
+flight.mp4.lichtfeld/
+  <date>-<time>-<id>/
+    dataset/                # images/, sparse/0/, depths/ …
+    sample/                 # 影片取幀
+    request.json
+    model.log
+    enhancement.log         # 選用
+    prior/ → refined/dataset/  # prior-pose-refine
+    roma.json + supplemented/  # RoMa
+    training-<id>/
+      flight.mp4-<run>.licht
+```
+
+以上以本機模型為例，兩種強化方式擇一。專案清單只會新增此 `.licht`，請注意清單的搜尋或篩選條件。只有原本的空白專案仍可用時，Studio 才會自動載入。若已有工作，請先儲存並開啟空白專案，再按**匯入資料集**。現有 COLMAP 資料夾仍可單獨**檢查資料集**。只有按**開始訓練**才會訓練。取消或失敗可能留下紀錄。請勿公開執行目錄，請求檔含本機路徑。
+
+### 重建強化
+
+兩種選項皆在 Meta 本機推論後執行。快速預覽可保留**關閉**。在模型環境用 `python -m pip install pycolmap==4.1.1` 安裝 [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1)。
+
+- **姿態精修**需要同一鏡頭的三張以上重疊照片或影片影格。在 Linux 使用 Bash 5 以上版本與支援 CUDA 的 COLMAP 4.x，依 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) 設定 PATH 和 COLMAP，也可用 `CAPTURE_BRIDGE_REFINE` 指定腳本絕對路徑。程式會從原圖取最高 1536 px 長邊，建立 `prior/`，載入含新 SfM 點的 `refined/dataset/`。尺度仍為相對值。
+- **RoMa v2 補點**固定姿態，僅新增通過幾何檢查的點。請依下方步驟安裝。配對數記錄在 `roma.json`。有新增點會載入 `supplemented/`，否則沿用原資料。失敗時請查閱 `enhancement.log`，仍可匯入原本的 `dataset/`。
+
+```bash
+python -m pip install torchvision==0.24.1 rich tqdm
+python -m pip install --no-deps git+https://github.com/Parskatt/RoMaV2.git@6017158bfc3072fd4c5e16a0f67c34a7918375a4
+mkdir -p weights/roma
+curl -fL https://github.com/Parskatt/RoMaV2/releases/download/weights/romav2.pt -o weights/roma/romav2.pt
+export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
+hub=$(python -c 'import torch; print(torch.hub.get_dir())')
+rev=adc254450203739c8149213a7a69d8d905b4fcfa
+git clone https://github.com/facebookresearch/dinov3.git "$hub/facebookresearch_dinov3_$rev"
+git -C "$hub/facebookresearch_dinov3_$rev" checkout --detach "$rev"
+```
+已有相符的 DINOv3 快取時略過複製步驟。[授權與來源](../THIRD_PARTY_NOTICES.zh-TW.md)適用於選用模型。
 
 ## 影音工具
 

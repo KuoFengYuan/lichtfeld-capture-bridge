@@ -12,7 +12,8 @@
 | 模型探索 | `models.py` 啟動本機程序，`providers.py` 尋找已載入的自訂外掛。 | [能力註冊](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capabilities.py) |
 | 擷取 | `bridge.py` 檢查素材，`reconstruction.py` 在背景建立資料集。播放追蹤按鈕交由 Studio 處理。 | [Capture 控制器](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/controller.py) |
 | 匯入 | `workflow.py` 從佇列讀取結果，建立新輸出目錄，並以 `min_track_length=0` 呼叫 `load_file`，保留沒有特徵軌跡的初始點。 | [Capture 資料交接](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/handoff.py) |
-| 訓練 | 確認場景代次、資料與輸出路徑一致，訓練器已就緒，設定相容且無覆寫衝突。暫停、停止與儲存由 Studio 管理。 | [訓練面板](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
+| 專案 | 在同一個空白專案載入，確認輸出與資料路徑後呼叫 `project_save_as`，只登錄本次的 `.licht`。 | [Studio 專案清單](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
+| 訓練 | 核對已儲存專案的 UUID 和路徑（未儲存時核對場景代次），檢查資料與輸出路徑、訓練器狀態、參數和覆寫衝突。暫停、停止與儲存由 Studio 管理。 | [訓練面板](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
 
 ## 本機推論
 
@@ -70,7 +71,7 @@ demo["register"](lf)
 
 ## 選配的姿態精修
 
-本外掛匯出的文字模型採相對尺度。[prior-pose-refine 的輸入規格](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) 要求二進位模型、公尺尺度、按拍攝順序命名的影像與一組共用相機內參。此步驟在外掛外執行。
+面板的 **姿態精修** 用 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) 做單鏡頭 OPENCV 校正，重建 SfM 點。對齊容許值設為非零相鄰位移中位數的 30%，保留相對尺度。需要公尺單位時，依下列方式在外部處理。
 
 1. 保留原始匯出。選用單鏡頭、有重疊與視差的影像。以已知基線或量測距離求出尺度，將相機平移及三維點乘以相同倍率。單純轉成 BIN 會保留原單位。
 2. 對已換算成公尺的副本執行以下指令。此例以一般透視鏡頭、SfM 初始點和無深度監督為條件。若只有相對尺度或使用 360° 虛擬相機組，請略過本步驟。
@@ -99,3 +100,34 @@ Linux x86-64、RTX 5070、Studio `2de8f4f49`、Python 3.12、PyTorch 2.9.1+cu128
 | Studio SLAM 與自訂模型 | 先前驗證涵蓋手機照片、衍生影片、已拼接全景、MAX2 和合成牆面轉接器。 |
 
 上述測試驗證資料交接與訓練，無獨立測量真值。長影片仍須分次執行。即時相機、持續即時效能及 X5／X6 原檔尚未實測。
+
+## Wietrznia
+
+* [Tomasz Nycz 的 Wietrznia 採石場](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763/images)，實拍 DJI 影像編號 6–13、26–33、53–60、74–81、100–107、118–125。偶數航線旋轉 180°，縮到 1536 × 1152 並清除中繼資料。約 309 m 由最遠兩拍攝點的平面 GPS 估算。
+* [示範動畫與出處](../THIRD_PARTY_NOTICES.zh-TW.md#wietrznia) 依序重播 48 個視角，使用 LoopMap 384 × 288 的 159,984 個點、外部 OPENCV 精修後的 19,838 個 SfM 點，以及 15,000 步 MRNF 訓練結果（140 萬點）。動畫是離線重播。
+* Core Ultra 7 265K、64 GB、RTX 5070 12 GB。單次重建 17.8 秒、精修 11.5 秒、訓練 127.8 秒。各階段計時均不含前置檔案轉換。匯出影片另花 9.9 秒。
+
+| 空拍，12,000 步 | PSNR | 訓練與評估 | 顯存峰值 |
+| --- | ---: | ---: | ---: |
+| LoopMap | 24.66 dB | 35.79 s | 2038 MiB |
+| 僅精修外參 | 18.11 dB | 35.58 s | 2055 MiB |
+| 精修相機，保留原點雲 | 22.65 dB | 37.95 s | 2200 MiB |
+| 精修與重建點，GPS 估尺 | 30.40 dB | 34.67 s | 2202 MiB |
+| 精修與重建點，相對尺度 | **30.40 dB** | 34.49 s | 2015 MiB |
+
+42 張訓練，各航線保留第 4 張。共用高解析照片，縮至 768 × 576，以相同 704 × 512 中央區域計算六張 RGB8 影像的平均 PSNR，避開去畸變邊界。前四組以 GPS 長基線估尺，末組採外掛相對尺度。評估使用 OPENCV 相機，平常外掛載入已去畸變的資料。另測外掛備圖及精修共 18.75 秒。
+
+### MAX2 實驗
+
+| 12 個時刻 | 6,000 步 PSNR | 重建 | 顯存峰值 |
+| --- | ---: | ---: | ---: |
+| 完整六面 | 19.50 dB | 25.05 s | 6613 MiB |
+| 六視角避縫（對照） | 20.05 dB | 24.51 s | 6608 MiB |
+| 八視角避縫 | 20.58 dB | 21.10 s | 7917 MiB |
+| 八視角再用 RoMa | 20.62 dB | 另加 18.08 s | 補點 4203 MiB |
+
+保留第 3、9 秒各八個 80° 視角，訓練 60 或 80 張。八視角覆蓋較少，3,000 步時已有 20.97 dB。RoMa 新增 11,697 點，預設關閉。另試逐相機精修為 20.78 dB，再限制共心降至 19.72 dB，均未開放為 360° 選項。
+
+同機輪換順序，從全景圖投影到 LoopMap 匯出取三次中位數。其他工作各跑一次。每 200 ms 取整張顯示卡的顯存，含桌面負載。兩組場景皆設種子 42、上限 60 萬點。全部影像參與姿態估計，僅訓練影像用於初始點取色。這項測試衡量視角重現，無測量真值。
+
+RoMa 只比較相鄰時刻的同方向畫面。若最佳相鄰配對少於 20 個通過幾何檢查的 SIFT 點，才以雙向比對補點。篩選條件為信心值至少 0.5、往返誤差最多 2 px、視差角大於 1°、兩張重投影誤差各最多 1.5 px、正深度且兩邊深度差各不超過 15%。每對至少保留 20 點才加入。

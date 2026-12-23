@@ -31,6 +31,7 @@ class PanelTests(unittest.TestCase):
         self.lf.register_class.assert_not_called()
         self.plugin.on_load()
         self.lf.register_class.assert_called_once_with(panel)
+        self.lf.ui.add_tick_callback.assert_called_once_with(self.plugin._advance)
         flow = self.plugin.flow
         view = panel()
         ui = Mock()
@@ -45,6 +46,7 @@ class PanelTests(unittest.TestCase):
             view.draw(ui)
             ui.button.assert_called_with(label)
         self.plugin.on_unload()
+        self.lf.ui.remove_tick_callback.assert_called_once_with(self.plugin._advance)
         self.lf.unregister_class.assert_called_once_with(panel)
         self.assertTrue(flow.cancel.is_set())
         self.assertIsNone(self.plugin.flow)

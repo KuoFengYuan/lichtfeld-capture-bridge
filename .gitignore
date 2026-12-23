@@ -22,6 +22,7 @@
 *.ply
 *.glb
 *.licht
+*.lichtfeld/
 *.bin
 *.npy
 *.npz

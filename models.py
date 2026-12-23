@@ -58,10 +58,28 @@ def prepare_inputs(mode, source, job, fps, cap, cancel, start):
     return [str(p) for p in sorted((out / "frames").glob("*.jpg"))]
 
 
+def enhancement_resource(method, mode):
+    if method == "none":
+        return None
+    if method == "refine" and mode in ("photos", "video"):
+        tool = shutil.which(os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
+        if not tool or not shutil.which("colmap"):
+            raise ValueError("Set up prior-pose-refine and COLMAP first.")
+        return Path(tool).resolve()
+    if method == "roma":
+        root = Path(os.environ.get("CAPTURE_BRIDGE_WEIGHTS", Path(__file__).parent / "weights"))
+        path = root.expanduser().absolute() / "roma" / "romav2.pt"
+        if not path.is_file():
+            raise ValueError("Set up RoMa v2 and its local weights first.")
+        return path
+    raise ValueError("Unsupported enhancement for this source.")
+
+
 def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_command, *,
-                   checkpoint, acknowledged, avoid_seams, start):
+                   checkpoint, acknowledged, avoid_seams, start, enhancement="none"):
     status("Verifying local model weights")
     python, path = runtime(engine, checkpoint, acknowledged, cancel)
+    resource = enhancement_resource(enhancement, mode)
     layout = "cube" if mode in ("panorama", "spherical") else "perspective"
     if avoid_seams:
         if mode != "spherical" or source.suffix.lower() != ".360":
@@ -70,6 +88,8 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     status("Preparing capture groups")
     cap = frame_limit(layout, limit, engine)
     images = prepare_inputs(mode, source, job, fps, cap, cancel, start)
+    if enhancement == "refine" and len(images) < 3:
+        raise ValueError("Pose refinement needs three or more single-lens views.")
     views = len(images) * VIEWS[layout]
     edge = image_edge(views)
     request = job / "request.json"
@@ -78,5 +98,13 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     status(f"Starting local worker · {len(images)} × {VIEWS[layout]} = {views} ({edge}px)")
     script = Path(__file__).resolve().parent / "worker/predict.py"
     run_command([python, "-I", str(script), str(request)], job / "model.log", cancel, status=status)
+    result = job / "dataset"
+    if resource is not None:
+        command = [python, "-I", str(script.with_name("enhance.py")), enhancement, str(job), str(resource)]
+        run_command(command, job / "enhancement.log", cancel, status=status)
+        if enhancement == "refine":
+            result = job / "refined/dataset"
+        elif (job / "supplemented").is_dir():
+            result = job / "supplemented"
     status("Validating COLMAP dataset")
-    return job / "dataset"
+    return result

@@ -12,7 +12,8 @@ The reference is LichtFeld Studio `2de8f4f49`. The plugin runs inside Studio wit
 | Model discovery | `models.py` launches our local process. `providers.py` discovers loaded custom plugins. | [Capabilities](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capabilities.py) |
 | Capture | `bridge.py` inspects media. `reconstruction.py` prepares a new dataset off the UI thread. The playback button delegates tracking to Studio. | [Capture controller](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/controller.py) |
 | Import | `workflow.py` consumes queued results, requests a new output directory and calls `load_file` with `min_track_length=0` to retain untracked seeds. | [Capture handoff](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/handoff.py) |
-| Training | Require the same scene generation, data and output paths, a ready trainer, compatible settings and no overwrite conflict. Studio handles pause, stop and saving. | [Training panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
+| Project | Load into the same empty project. Check paths before calling `project_save_as` and register just the new `.licht`. | [Studio Projects](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
+| Training | Verify the saved project UUID and path (scene generation for unsaved imports), dataset and output paths, trainer readiness, settings and overwrite conflicts. Studio handles pause, stop and saving. | [Training panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
 
 ## Local inference
 
@@ -70,7 +71,7 @@ demo["register"](lf)
 
 ## Optional pose refinement
 
-The bridge exports relative-scale COLMAP text. [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) expects a binary model in meters, filenames in capture order and one shared camera calibration. Run this optional step outside the plugin.
+The **Pose refinement** option runs [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) with one OPENCV calibration and fresh SfM points. The alignment tolerance is 30% of the median nonzero step between successive cameras. The result retains relative scale. For a metric workflow, use the following external steps.
 
 1. Preserve the export. Use overlapping images with parallax from one lens. Determine scale from a known baseline or measured distance. Multiply camera translations and 3D positions by that same scale. Binary conversion preserves the units.
 2. Run the following on the metric copy. This example uses a conventional perspective lens, SfM seed points and no depth supervision. Skip this step for unknown scale or virtual 360° rigs.
@@ -99,3 +100,34 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 | Native Studio SLAM and custom providers | Earlier checks covered phone photos, derived videos, stitched panoramas, MAX2 and a synthetic wall provider. |
 
 The tests establish handoff and training, with no survey ground truth. Long recordings still require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+
+## Wietrznia
+
+* [Tomasz Nycz’s Wietrznia quarry](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763/images) supplied real DJI frames 6–13, 26–33, 53–60, 74–81, 100–107 and 118–125. We rotated alternate strips 180°, resized to 1536 × 1152 and removed metadata. The maximum horizontal GPS separation was about 309 m.
+* The [offline replay and credits](../THIRD_PARTY_NOTICES.md#wietrznia) cover 48 views. LoopMap produced 159,984 seeds at 384 × 288. External OPENCV refinement rebuilt 19,838 SfM points. We trained MRNF for 15,000 steps to 1.4 million Gaussians.
+* Core Ultra 7 265K, 64 GB, RTX 5070 12 GB. One run took 17.8 s for reconstruction, 11.5 s for refinement and 127.8 s for training. Each timer excludes prior file conversion. Rendering and encoding took another 9.9 s.
+
+| Aerial, 12,000 steps | PSNR | Train + eval | Peak VRAM |
+| --- | ---: | ---: | ---: |
+| LoopMap | 24.66 dB | 35.79 s | 2038 MiB |
+| Refine extrinsics only | 18.11 dB | 35.58 s | 2055 MiB |
+| Refine cameras, keep points | 22.65 dB | 37.95 s | 2200 MiB |
+| Rebuild points, GPS scale | 30.40 dB | 34.67 s | 2202 MiB |
+| Rebuild points, relative scale | **30.40 dB** | 34.49 s | 2015 MiB |
+
+We trained on 42 photos, holding out the fourth in each strip. All runs used the same high-resolution images scaled to 768 × 576. We averaged six RGB8 PSNRs on identical 704 × 512 center crops to exclude rectification borders. Long GPS baselines set the scale for the first four runs. The last used the plugin’s relative scale. Evaluation used OPENCV cameras. The plugin imports rectified images. Its image preparation and refinement took 18.75 s in a separate run.
+
+### MAX2 experiment
+
+| 12 timestamps | PSNR at 6,000 steps | Reconstruction | Peak VRAM |
+| --- | ---: | ---: | ---: |
+| Full sphere, six faces | 19.50 dB | 25.05 s | 6613 MiB |
+| Seam-safe six (control) | 20.05 dB | 24.51 s | 6608 MiB |
+| Seam-safe eight | 20.58 dB | 21.10 s | 7917 MiB |
+| Eight plus RoMa | 20.62 dB | +18.08 s | 4203 MiB for matching |
+
+We held out eight 80° views at seconds 3 and 9 and trained on 60 or 80 views. The eight-view layout covers less of the sphere and already scored 20.97 dB at 3,000 steps. RoMa added 11,697 points and defaults to off. Independent camera refinement scored 20.78 dB, dropping to 19.72 dB after restoring shared centers. Both remain experiments for 360° inputs.
+
+Projection through LoopMap export uses medians of three runs in rotating order. Other stages ran once. VRAM samples include the desktop at 200 ms intervals. Both scenes used seed 42 and a 600,000 cap. Pose estimation used all images. Only training images supplied seed colors. This measures view reproduction without survey ground truth.
+
+RoMa compares adjacent captures in the same direction when a view’s best neighbor has fewer than 20 geometrically consistent SIFT matches. Bidirectional matches need confidence ≥0.5, round-trip error ≤2 px, parallax >1°, reprojection error ≤1.5 px per view, positive depth and agreement within 15% of both depth predictions. Only pairs with at least 20 survivors contribute points.

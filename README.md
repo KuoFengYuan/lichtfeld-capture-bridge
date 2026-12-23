@@ -4,6 +4,12 @@
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
+![Six drone passes over Wietrznia Quarry, from LoopMap cameras and points to the trained 3DGS flyover](docs/media/wietrznia.webp)
+
+**Wietrznia Quarry** · 48 real aerial photos · ~309 m between the farthest cameras. [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [Experiment and timings](docs/design.md#wietrznia)
+
+RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
+
 > **Disclaimer · Noncommercial research and experiments**
 >
 > This experimental plugin is provided as is, without warranty to the extent permitted by law. Verify poses, scale and geometry independently.
@@ -23,8 +29,8 @@ Capture Bridge runs the official models locally. A full panorama uses six overla
 ## Get started
 
 1. Run `python3 package_plugin.py`. [Install the ZIP](docs/setup.md#install) from `dist/` and load **Capture Bridge** in **Plugin Marketplace**.
-2. [Set up the local model environment](docs/setup.md#local-models) and select your authorized checkpoint. Open an empty project and choose your source, workspace and engine.
-3. Choose **Reconstruct → Import dataset**. Review the scene and training settings, then click **Start training**.
+2. [Set up the local model environment](docs/setup.md#local-models) and select your authorized checkpoint. Open an empty project and choose your source and engine. [Enhancements](docs/setup.md#enhancements) are optional.
+3. Click **Reconstruct**. Studio saves beside the source and opens the scene in **Projects**. Review the scene before choosing **Start training**.
 
 ## Other workflows
 
