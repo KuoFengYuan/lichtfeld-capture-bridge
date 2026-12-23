@@ -51,3 +51,43 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 [COLMAP](https://colmap.github.io/format.html) 定義資料集格式。投影、匯出與選用的合成素材產生器使用 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)（BSD）與 [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE)（MIT-CMU）。
 
 GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或自動操作這些軟體。操作參考 [Insta360 X5 格式](https://onlinemanual.insta360.com/x5/en-us/operating-tutorials/storage/fileformat) 和 [X6 檔案傳輸說明](https://onlinemanual.insta360.com/x6/en-us/camera/file-transfer-footage-management/connecting-to-studio-and-transferring-files)。僅處理有權使用的素材。未獲授權時，人物、地理資訊、重建輸出與紀錄請留在本機。
+
+## 選用強化功能
+
+- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). 背景程序產生二進位先驗模型並呼叫原版外部工具。
+- [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). 背景程序改從本機載入模型並在三角化前篩選配對。編碼器另有授權條款。
+
+## Wietrznia
+
+[Tomasz Nycz, Wietrznia](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [MIT](https://github.com/merkato/odm_wietrznia/blob/f303c72a45dae2074348cfddad59b701d253a763/LICENSE.md). 首頁動畫使用 48 張經旋轉或縮放並移除中繼資料的空拍照，呈現 Meta LoopMap 重建及精修後在 LichtFeld Studio 訓練的 3DGS。適用上列研究條款。
+
+- 訓練與算圖 · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later), [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0), FFmpeg.
+- 展示方式參考 · [Draftmode25, FeedForward for LichtFeld Studio](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/README.md#from-video-to-gaussian-splat) (GPL-3.0). 僅參考分階段呈現的方式。鏡頭路徑與畫面均獨立製作。
+
+<details>
+<summary>原始資料集授權</summary>
+
+```text
+MIT License
+
+Copyright (c) 2019 Tomasz Nycz
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+</details>

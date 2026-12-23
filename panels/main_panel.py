@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Capture source selection, import and training controls."""
 
-from pathlib import Path
 import time
 
 import lichtfeld as lf
@@ -9,6 +8,7 @@ import lichtfeld as lf
 from ..bridge import MODES
 from ..models import ENGINES, VIEWS, frame_limit, image_edge
 from ..providers import engines
+from ..reconstruction import adjacent_workspace
 from .localization import translator
 
 
@@ -36,12 +36,14 @@ class CapturePanel(lf.ui.Panel):
     def __init__(self):
         self.mode = 0
         self.engine = "loopmap"
+        self.enhancement = "none"
         self.checkpoints = {}
         self.confirmed = {}
         self.caps = {}
         self.avoid_seams = False
         self.source = ""
-        self.workspace = str(Path.home() / "LichtFeld Captures")
+        self.workspace = ""
+        self.custom_workspace = False
         self.fps, self.limit = 10, 180
         self.model_fps, self.start = 2, 0
 
@@ -49,6 +51,7 @@ class CapturePanel(lf.ui.Panel):
         # A redraw alone may reuse Studio's retained surface while the mouse is idle.
         self._handle = doc.create_data_model("capture_bridge_progress").get_handle()
         self._next_refresh = 0
+        self._was_busy = False
         self._callback = self.refresh_progress
         lf.ui.add_tick_callback(self._callback)
 
@@ -60,10 +63,13 @@ class CapturePanel(lf.ui.Panel):
     def refresh_progress(self):
         from .. import flow
 
-        if flow is not None and flow.busy and self._handle and time.monotonic() >= self._next_refresh:
+        if flow is None or not self._handle:
+            return
+        if (flow.busy and time.monotonic() >= self._next_refresh) or (self._was_busy and not flow.busy):
             self._next_refresh = time.monotonic() + self.update_interval_ms / 1000
             self._handle.request_update()
             lf.ui.request_redraw()
+        self._was_busy = flow.busy
 
     def draw(self, ui):
         from .. import flow
@@ -74,7 +80,7 @@ class CapturePanel(lf.ui.Panel):
         tr = translator(language)
         # Studio retains widgets by row. Rebuild the rows when their meaning changes.
         layout_id = (language, self.mode, self.engine, self.source.lower().endswith(".360"),
-                     self.avoid_seams, flow.state)
+                     self.avoid_seams, self.custom_workspace, self.enhancement, flow.state)
         ui.push_id(str(layout_id))
         try:
             self.draw_workflow(ui, flow, tr)
@@ -83,7 +89,8 @@ class CapturePanel(lf.ui.Panel):
 
     def draw_workflow(self, ui, flow, tr):
         try:
-            flow.tick(lf)
+            if flow.state == "ready":
+                flow.tick(lf)
             self.controls(ui, flow, tr)
         except Exception as error:
             flow.message = str(error)
@@ -94,10 +101,13 @@ class CapturePanel(lf.ui.Panel):
         else:
             ui.separator()
             ui.text_wrapped(tr(flow.message))
+            if flow.finished is not None and flow.history:
+                ui.text_wrapped(tr("Preparation {time}").format(time=clock(flow.finished - flow.started)))
             if flow.dataset:
                 ui.text_wrapped(str(flow.dataset))
-            if flow.finished is not None and flow.history and flow.state in ("prepared", "idle"):
-                ui.text_wrapped(tr("Elapsed {time}").format(time=clock(flow.finished - flow.started)))
+            if flow.state in ("ready", "done") and flow.project:
+                ui.text_wrapped(str(flow.project))
+            if flow.finished is not None and flow.history and flow.state in ("prepared", "idle", "ready"):
                 self.recent(ui, flow, tr)
 
     def recent(self, ui, flow, tr):
@@ -124,6 +134,9 @@ class CapturePanel(lf.ui.Panel):
                 step = STEPS[6]
             elif title == "Saved images and depth maps":
                 step = STEPS[7]
+            elif title in ("Preparing the pose prior", "Refining poses and triangulating points",
+                           "Checking feature support", "Loading RoMa v2", "RoMa matching", "RoMa extra points"):
+                step = STEPS[7]
             if step in STEPS:
                 number = STEPS.index(step) + 1
                 ui.progress_bar(number / len(STEPS), tr("Step {n} of {total}").format(n=number, total=len(STEPS)))
@@ -131,7 +144,8 @@ class CapturePanel(lf.ui.Panel):
         self.recent(ui, flow, tr)
 
     def settings(self):
-        return (self.mode, self.engine, self.source, self.workspace, self.fps, self.limit, self.start, self.model_fps,
+        return (self.mode, self.engine, self.source, self.workspace, self.custom_workspace, self.enhancement,
+                self.fps, self.limit, self.start, self.model_fps,
                 self.avoid_seams, self.confirmed.get(self.engine, False),
                 self.checkpoints.get(self.engine, ""), self.caps.copy())
 
@@ -151,10 +165,19 @@ class CapturePanel(lf.ui.Panel):
                 [tr("Photos"), tr("Video"), tr("360 photos"), tr("360 video"), tr("COLMAP dataset")])
             if previous[0] != self.mode:
                 self.source = ""
+                self.enhancement = "none"
             mode = (MODES + ("dataset",))[self.mode]
             folder = mode in ("photos", "panorama", "dataset")
             _, self.source = ui.path_input(tr("Folder") if folder else tr("File"), self.source, folder)
-            _, self.workspace = ui.path_input(tr("Workspace"), self.workspace, True)
+            _, self.custom_workspace = ui.checkbox(tr("Custom workspace"), self.custom_workspace)
+            if self.custom_workspace:
+                _, self.workspace = ui.path_input(tr("Workspace"), self.workspace, True)
+            else:
+                try:
+                    target = str(adjacent_workspace(self.source)) if self.source.strip() else tr("Beside the source")
+                except (ValueError, RuntimeError):
+                    target = tr("Choose a source.")
+                ui.text_wrapped(tr("Output") + "  " + target)
             ui.heading(tr("2. Reconstruction"))
             if mode != "dataset":
                 choices = engines(lf)
@@ -176,6 +199,16 @@ class CapturePanel(lf.ui.Panel):
                         tr("Research use"), self.confirmed.get(self.engine, False))
                     _, self.checkpoints[self.engine] = ui.path_input(
                         tr("Checkpoint"), self.checkpoints.get(self.engine, ""), False)
+                    options = {"none": tr("Off"), "roma": tr("RoMa v2 seeds")}
+                    if mode in ("photos", "video"):
+                        options["refine"] = tr("Pose refinement")
+                    _, option = ui.combo(tr("Enhancement"), list(options).index(self.enhancement),
+                                         list(options.values()))
+                    self.enhancement = list(options)[option]
+                    if self.enhancement == "refine":
+                        ui.text_wrapped(tr("Rebuilds SfM points from 3+ overlapping views of one lens."))
+                    elif self.enhancement == "roma":
+                        ui.text_wrapped(tr("Experimental. Adds verified points and keeps camera poses fixed."))
                 max2 = self.source.lower().endswith(".360")
                 if self.engine in ENGINES and mode == "spherical" and max2:
                     _, self.avoid_seams = ui.checkbox(tr("Avoid MAX2 seams"), self.avoid_seams)
@@ -216,9 +249,13 @@ class CapturePanel(lf.ui.Panel):
                 flow.state, flow.dataset, flow.message = "idle", None, "Source or settings changed."
                 flow.history.clear()
             if ui.button(tr("Check dataset") if mode == "dataset" else tr("Reconstruct")):
-                flow.prepare(lf, mode, self.source, self.workspace, self.engine, fps, limit,
+                if self.custom_workspace and not self.workspace.strip():
+                    raise ValueError("Choose a directory for the workspace.")
+                flow.prepare(lf, mode, self.source, self.workspace if self.custom_workspace else "",
+                             self.engine, fps, limit,
                              checkpoint=self.checkpoints.get(self.engine, ""),
-                             acknowledged=self.confirmed.get(self.engine, False), avoid_seams=lens, start=start)
+                             acknowledged=self.confirmed.get(self.engine, False), avoid_seams=lens, start=start,
+                             enhancement=self.enhancement if self.engine in ENGINES else "none")
             elif mode == "video" and ui.button(tr("Track video in Studio Capture")):
                 flow.track_video(lf, self.source)
         if flow.state == "prepared":

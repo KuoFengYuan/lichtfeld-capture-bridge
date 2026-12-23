@@ -139,6 +139,48 @@ class Inputs(unittest.TestCase):
         self.assertEqual(models.image_edge(24), 512)
         self.assertEqual(models.image_edge(96), 384)
 
+    def test_enhancement_is_optional_and_rejects_rig_bundle_adjustment(self):
+        self.assertIsNone(models.enhancement_resource("none", "panorama"))
+        for mode in ("panorama", "spherical"):
+            with self.assertRaisesRegex(ValueError, "Unsupported"):
+                models.enhancement_resource("refine", mode)
+        with patch.dict(os.environ, CAPTURE_BRIDGE_WEIGHTS=str(self.root)):
+            with self.assertRaisesRegex(ValueError, "RoMa"):
+                models.enhancement_resource("roma", "photos")
+
+    def test_default_workspace_rejects_redirect(self):
+        source = self.root / "clip.mp4"
+        source.touch()
+        workspace = jobs.adjacent_workspace(source)
+        self.assertEqual(workspace, self.root / "clip.mp4.lichtfeld")
+        workspace.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            jobs.reconstruct("video", str(source), "", "studio", 1, 2, threading.Event(), Mock())
+
+    def test_enhancement_selects_the_completed_dataset(self):
+        for i, (method, result) in enumerate([("none", "dataset"), ("refine", "refined/dataset"),
+                                              ("roma", "supplemented"), ("roma", "dataset")]):
+            with self.subTest(method=method, result=result):
+                job = self.root / str(i)
+                job.mkdir()
+                resource = self.root / "tool" if method != "none" else None
+                def run(command, log, cancel, **kwargs):
+                    if log.name == "model.log":
+                        model(job / "dataset")
+                    else:
+                        self.assertEqual(command[3:], [method, str(job), str(resource)])
+                        if result != "dataset":
+                            model(job / result)
+                with (patch.object(models, "runtime", return_value=("python", "checkpoint")),
+                      patch.object(models, "prepare_inputs", return_value=["1", "2", "3"]),
+                      patch.object(models, "enhancement_resource", return_value=resource)):
+                    path = models.export_dataset("loopmap", self.root, job, "photos", 1, 3,
+                                                 threading.Event(), Mock(), run, checkpoint="",
+                                                 acknowledged=True, avoid_seams=False, start=0,
+                                                 enhancement=method)
+                self.assertEqual(jobs.validate_dataset(path), job / result)
+                self.assertTrue((job / "dataset/images/one.jpg").is_file())
+
     def test_partial_worker_output_is_not_a_progress_event(self):
         events = []
         reader = io.BytesIO(b"ignored diagnostic\n[bridge] 0.02s Loading")
@@ -233,6 +275,19 @@ class Providers(unittest.TestCase):
             providers.write_predictions(self.prediction, self.root, self.cancel)
         self.assertEqual(list(self.root.iterdir()), [self.source])
 
+    def test_adjacent_imports_preserve_source_and_previous_runs(self):
+        results = []
+        for _ in range(2):
+            ds, job = jobs.reconstruct("photos", str(self.source), "", "custom", 1, 2,
+                                       self.cancel, Mock(), provider=Mock(return_value=self.prediction))
+            self.assertEqual(job.parent, self.root / "source.lichtfeld")
+            self.assertEqual(ds, job / "dataset")
+            results.append(ds)
+        self.assertNotEqual(*results)
+        for path in results:
+            self.assertEqual(jobs.validate_dataset(path), path)
+        self.assertEqual(len(list(self.source.iterdir())), 2)
+
     def test_existing_model_must_be_in_workspace(self):
         job = self.root / "job"
         job.mkdir()
@@ -276,6 +331,105 @@ class Training(unittest.TestCase):
         self.host.project_is_dirty.return_value = True
         with self.assertRaises(RuntimeError):
             self.flow.load(self.host)
+        self.host.load_file.assert_not_called()
+
+    def complete(self, mode="photos"):
+        result = (self.flow.dataset, self.flow.job)
+        with patch.object(workflow, "reconstruct", return_value=result):
+            self.flow.prepare(self.host, mode, "flight", "", "loopmap", 1, 2)
+            self.flow.thread.join(5)
+        self.host.load_file.assert_not_called()
+
+    def test_empty_scene_opens_and_saves_exactly_once_without_training(self):
+        self.complete()
+        self.flow.tick(self.host)
+        self.host.load_file.assert_called_once()
+        self.assertEqual(self.flow.state, "loading")
+        self.host.has_trainer.return_value = True
+        self.host.dataset_params.return_value = SimpleNamespace(
+            data_path=str(self.flow.dataset), output_path=str(self.flow.output))
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "saving")
+        project = self.flow.project
+        self.assertEqual(project.parent, self.flow.output)
+        self.assertTrue(project.name.startswith("flight-"))
+        self.host.project_save_as.assert_called_once_with(str(project), wait=False)
+        self.host.project_poll_write.return_value = dict(running=False, path=str(project), error="")
+        self.host.project_uuid.return_value = "saved-project"
+        self.host.project_path.return_value = str(project)
+        project.touch()
+        panel = self.host.ui.get_panel_object.return_value
+        panel.catalog_entry_for_path.side_effect = [None, None, {"path": str(project)}]
+        panel.native_file_drop.side_effect = [False, True]
+        self.host.ui.is_panel_enabled.return_value = False
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "listing")
+        self.host.ui.set_panel_enabled.assert_called_once_with("lfs.asset_manager", True)
+        self.flow.tick(self.host)
+        panel.native_file_drop.assert_called_with(str(project))
+        self.assertEqual(self.flow.state, "ready")
+        self.host.start_training.assert_not_called()
+        self.host.load_file.assert_called_once()
+        self.host.get_scene_generation.return_value += 1
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "ready")
+        self.host.project_uuid.return_value = "other-project"
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "prepared")
+
+    def test_auto_load_respects_scene_switch_dirty_project_and_training(self):
+        for check in ("has_scene", "project_is_dirty", "project_has_path", "is_training_active"):
+            with self.subTest(check=check):
+                self.complete()
+                getattr(self.host, check).return_value = True
+                self.flow.tick(self.host)
+                self.assertEqual(self.flow.state, "prepared")
+                getattr(self.host, check).return_value = False
+        self.complete()
+        self.host.get_scene_generation.return_value += 1
+        self.flow.tick(self.host)
+        self.host.load_file.assert_not_called()
+        self.host.project_save_as.assert_not_called()
+
+    def test_failed_save_does_not_register_a_different_project(self):
+        self.complete()
+        self.flow.tick(self.host)
+        self.host.has_trainer.return_value = True
+        self.host.dataset_params.return_value = SimpleNamespace(
+            data_path=str(self.flow.dataset), output_path=str(self.flow.output))
+        self.flow.tick(self.host)
+        self.host.project_poll_write.return_value = dict(running=False, path="other.licht", error="")
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "ready")
+        self.assertIsNone(self.flow.project)
+        self.assertIn("Save As", self.flow.message)
+        self.host.ui.get_panel_object.assert_not_called()
+        self.host.start_training.assert_not_called()
+
+    def test_project_listing_timeout_keeps_the_saved_scene(self):
+        self.ready()
+        self.flow.project = self.flow.output / "saved.licht"
+        self.flow.project.touch()
+        self.flow.state = "saving"
+        self.host.project_path.return_value = str(self.flow.project)
+        self.host.ui.get_panel_object.return_value = None
+        self.host.project_poll_write.return_value = dict(running=False, path=str(self.flow.project), error="")
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "listing")
+        self.flow.since -= 11
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "ready")
+        self.assertTrue(self.flow.project.is_file())
+        self.assertIn("Drag", self.flow.message)
+
+    def test_checks_and_cancellation_do_not_import(self):
+        self.complete("dataset")
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "prepared")
+        self.complete()
+        self.flow.cancel.set()
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.state, "idle")
         self.host.load_file.assert_not_called()
 
     def test_bound_project_and_non_training_scene_are_preserved(self):

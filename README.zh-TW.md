@@ -4,6 +4,12 @@
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 
+![Wietrznia 採石場的六條航線，從 LoopMap 相機位置、點雲到訓練完成的 3DGS 飛覽](docs/media/wietrznia.webp)
+
+**Wietrznia 採石場** · 48 張實拍空照，最遠兩個拍攝點相距約 309 公尺。[Tomasz Nycz，MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [實驗與耗時](docs/design.zh-TW.md#wietrznia)
+
+RTX 5070 · LoopMap 17.8 秒 · 精修 11.5 秒 · 3DGS 訓練 127.8 秒
+
 > **免責聲明 · 非商業研究與實驗用途**
 >
 > 本實驗性外掛依現況提供，在法律允許的範圍內不提供任何保證。請自行驗證相機姿態、尺度與幾何精度。
@@ -23,8 +29,8 @@ Capture Bridge 直接在本機執行官方模型。完整全景使用六個重�
 ## 快速開始
 
 1. 執行 `python3 package_plugin.py`，從 `dist/` [安裝 ZIP](docs/setup.zh-TW.md#安裝)，再於 **Plugin Marketplace** 載入 **Capture Bridge**。
-2. [設定本機模型環境](docs/setup.zh-TW.md#本機模型)，選擇已取得授權的權重。開啟空白專案，選擇素材、工作目錄與引擎。
-3. 按 **開始重建 → 匯入資料集**。檢查場景與訓練設定，再按 **開始訓練**。
+2. [設定本機模型環境](docs/setup.zh-TW.md#本機模型)，選擇已取得授權的權重。開啟空白專案，選擇素材和引擎，可加選[重建強化](docs/setup.zh-TW.md#重建強化)。
+3. 按**開始重建**。Studio 會在來源旁儲存專案，自動載入場景並加入左側專案清單。檢查場景後再按**開始訓練**。
 
 ## 其他用法
 

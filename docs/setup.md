@@ -4,7 +4,10 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 
 ## Install
 
-1. Use a [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) build with plugin API v1, panels and capabilities. The tested build was Linux x86-64. For Meta models only, review the [terms](../THIRD_PARTY_NOTICES.md), prepare a separate Python environment below and confirm the selected model's terms in the panel. Confirmation is per engine for the current session.
+1. Use a [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) build with plugin API v1, panels and capabilities. Studio SLAM needs `--slam`, `--slam-no-dense` and `--slam-equirectangular`.
+2. Run `python3 package_plugin.py`. Extract the ZIP under `~/.lichtfeld/plugins/` so that `lichtfeld_capture_bridge/pyproject.toml` is directly below it. Tested on Linux. Windows uses `%USERPROFILE%` and remains untested.
+3. Refresh **Plugin Marketplace** or restart Studio. Load **Capture Bridge**. The tab follows the Studio language, with English and Traditional Chinese labels.
+4. For Meta models, review the [terms](../THIRD_PARTY_NOTICES.md), prepare the separate environment below and confirm research use per model and session.
 5. To remove the tab, finish active imports or training, then unload the plugin. Close Studio before replacing files.
 
 ## Local models
@@ -57,7 +60,46 @@ For example, choose **360 video → LoopMap → Avoid MAX2 seams** with the orig
 | Insta360 X5 / X6 | Experimental `.insv` with calibration and companion files in place, **Studio SLAM** only. For model inference export a stitched MP4. |
 | COLMAP dataset | Select a root with `images/` and nonempty cameras, images and points3D tables in `sparse/0/` or `sparse/`, all text or all binary. |
 
-Choose a separate workspace. Each reconstruction gets a new folder. During import use an empty project. Training requires a separate click. Resolve output conflicts, invalid training options and lens distortion settings in Studio before starting. A failed or cancelled job may leave logs and partial results.
+### Project layout
+
+**Reconstruct** writes a new run beside the selected file or folder. Choose **Custom workspace** for a different drive or read-only source. Keep datasets with their projects. Each import receives a fresh training directory.
+
+```text
+flight.mp4
+flight.mp4.lichtfeld/
+  <date>-<time>-<id>/
+    dataset/                # images/, sparse/0/, depths/ …
+    sample/                 # video
+    request.json
+    model.log
+    enhancement.log         # optional
+    prior/ → refined/dataset/  # prior-pose-refine
+    roma.json + supplemented/  # RoMa
+    training-<id>/
+      flight.mp4-<run>.licht
+```
+
+This example uses a local model with at most one enhancement. Studio lists the new `.licht` in Projects. Existing search filters may hide it. Studio opens the result only if the same empty project is still available. Otherwise save your work, open an empty project and click **Import dataset**. **Check dataset** stays manual. Only **Start training** launches training. Failed or cancelled runs may retain diagnostics. Keep run folders private. The request file includes local paths.
+
+### Enhancements
+
+Both options run after local Meta inference. Leave **Off** for the quickest preview. Install [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) in the worker with `python -m pip install pycolmap==4.1.1`.
+
+- **Pose refinement** requires at least three overlapping photos or video frames from one lens. On Linux with Bash 5+ and CUDA-enabled COLMAP 4.x, set up [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) and COLMAP on PATH, or set `CAPTURE_BRIDGE_REFINE` to the absolute script path with COLMAP on PATH. The worker restores detail up to 1536 px, prepares `prior/` and opens `refined/dataset/` with new SfM points. Scale stays relative.
+- **RoMa v2 seeds** adds geometrically checked points without changing poses. Install the optional matcher below. `roma.json` records the support counts. Studio opens `supplemented/` if points pass, otherwise the original dataset. Inspect `enhancement.log` if processing fails. The original `dataset/` remains usable.
+
+```bash
+python -m pip install torchvision==0.24.1 rich tqdm
+python -m pip install --no-deps git+https://github.com/Parskatt/RoMaV2.git@6017158bfc3072fd4c5e16a0f67c34a7918375a4
+mkdir -p weights/roma
+curl -fL https://github.com/Parskatt/RoMaV2/releases/download/weights/romav2.pt -o weights/roma/romav2.pt
+export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
+hub=$(python -c 'import torch; print(torch.hub.get_dir())')
+rev=adc254450203739c8149213a7a69d8d905b4fcfa
+git clone https://github.com/facebookresearch/dinov3.git "$hub/facebookresearch_dinov3_$rev"
+git -C "$hub/facebookresearch_dinov3_$rev" checkout --detach "$rev"
+```
+Skip the clone if the matching DINOv3 cache already exists. Review the [model notices](../THIRD_PARTY_NOTICES.md) first.
 
 ## Media tools
 

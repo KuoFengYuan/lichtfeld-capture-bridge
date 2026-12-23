@@ -13,11 +13,29 @@ try:
 except ModuleNotFoundError:
     np = None
 else:
-    from worker import geometry, predict
+    from worker import enhance, geometry, predict
 
 
 @unittest.skipIf(np is None, "Requires the isolated model environment")
 class Projection(unittest.TestCase):
+    def test_only_compare_adjacent_matching_faces(self):
+        views = [dict(capture_id=t, yaw=y, image=f"{t}-{y}") for t in (1, 3, 4) for y in (0, 90)]
+        self.assertEqual(list(enhance.pairs(views)), [("1-0", "3-0"), ("1-90", "3-90"),
+                                                     ("3-0", "4-0"), ("3-90", "4-90")])
+
+    def test_roma_rejects_depth_disagreement_and_degenerate_geometry(self):
+        P = np.eye(3, 4)
+        Q = P.copy()
+        Q[0, 3] = -1
+        a = np.array([[1., 1.], [2., 1.], [3., 1.], [4., 1.]])
+        b = a.copy()
+        b[:, 0] -= [.5, .1, 0, -.5]
+        depth = np.full((6, 6), 2.)
+        xyz, ids = enhance.triangulate(P, Q, a, b, depth, depth)
+        np.testing.assert_array_equal(ids, [0])
+        np.testing.assert_allclose(xyz, [[2, 2, 2]])
+        self.assertFalse(len(enhance.triangulate(P, P, a, a, None, None)[1]))
+
     def test_lens_footprints_and_cube_centers(self):
         for face in geometry.faces("lens"):
             s = geometry.EDGE / (2 * face.focal)
