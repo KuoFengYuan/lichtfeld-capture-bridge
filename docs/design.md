@@ -19,7 +19,17 @@ The reference is LichtFeld Studio `2de8f4f49`. The plugin runs inside Studio wit
 
 The Studio panel starts a cancellable job. The bridge verifies the local checkpoint, samples the selected interval and passes a manifest to [our isolated worker](../worker/predict.py). The worker uses [Meta LoopMapper](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/docs/api.md) for four fixed passes or [Meta VGGTOmega](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/README.md) with the official camera decoder. LoopMap supplies camera-to-world matrices. Omega supplies world-to-camera matrices, which we invert before grouping. The host reads timestamped worker events without loading Torch. An update callback refreshes the panel until the operation finishes.
 
-Perspective frames use EXIF orientation and a common centered crop on a 16-pixel grid. For each output pixel we unproject positive finite Z depth, accounting for COLMAP's half-pixel convention. Omega seeds exclude confidence below the 25th percentile. Deterministic stratified sampling limits the cloud to 160,000 colored seeds. [The shared exporter](../providers.py) publishes training PNGs, PINHOLE cameras in COLMAP text, untracked points, matching float TIFFs in `depths/` and `captures.json` together. Depth supervision is optional in Studio.
+Perspective frames use EXIF orientation and a common centered crop on a 16-pixel grid. For each output pixel we unproject positive finite Z depth, accounting for COLMAP's half-pixel convention. Omega seeds exclude confidence below the 25th percentile. Deterministic stratified sampling targets 160,000 colored seeds, with at least one per view. [The shared exporter](../providers.py) publishes training PNGs, PINHOLE cameras in COLMAP text, untracked points, matching float TIFFs in `depths/` and `captures.json` together. Depth supervision is optional in Studio.
+
+### Automatic batches for LoopMap and VGGT-Omega
+
+[The planner](../worker/batching.py) checks free CUDA memory before loading the model. On Windows it also checks device-wide free memory when a single GPU is visible to NVIDIA SMI. The smaller reading sets the initial budget. At 384 px, LoopMap starts with 24, 48, 64 or 96 views. VGGT-Omega starts with 12, 24, 48 or 96 views, increasing at 8, 9 and 11 GiB free. At 512 px both start with 12 or 24 views. The larger batch requires 6 GiB free for LoopMap and 9 GiB for VGGT-Omega. A CUDA allocation failure during prediction reduces the budget to two thirds, down to eight views. A retry replans the full sequence and can reuse matching cached predictions.
+
+For perspective inputs, **All** passes the complete ordered sequence to the worker. **Custom** limits the total input count independently of the GPU budget. [The sequence helper](../worker/sequence.py) rates sharpness and similarity to adjacent thumbnails. The planner can move an interior anchor to a stronger nearby frame while keeping the endpoints and original order. This heuristic assumes a continuous capture and does not sort unrelated photos by scene.
+
+Each multi-batch solve uses global anchors and local windows with at least one third overlap. Beyond eight batch lengths (threshold clamped to 128–576 views), the planner solves overlapping sections first and aligns them in a second pass. It estimates a similarity transform from shared depth samples and camera centers, blends rotations and positions in overlaps and emits each requested view once. Each VGGT-Omega depth map keeps the intrinsics and confidence of its own prediction. Scale correction applies to depth only. When alignment fails and a denser plan is possible, the worker retries once with more overlap. It stops on persistent disagreement. Panorama rigs stay in a single inference batch.
+
+The worker uses temporary memory-mapped files for perspective RGB inputs above 96 views and for merged depth and confidence arrays. Multi-batch jobs keep completed predictions in the workspace's `.capture-bridge-cache/`. A cache key includes the engine, checkpoint digest, array dimensions, data type and ordered hashes of resized RGB pixels. Incomplete writes never become cache entries. [Workspace and cache management](setup.md#select-a-range).
 
 ## Panoramas
 
@@ -71,6 +81,10 @@ demo["register"](lf)
 
 ## Optional pose refinement
 
+The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and CPU COLMAP. It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
+
+### External executable
+
 The **Pose refinement** option runs [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) with one OPENCV calibration and fresh SfM points. The alignment tolerance is 30% of the median nonzero step between successive cameras. The result retains relative scale. For a metric workflow, use the following external steps.
 
 1. Preserve the export. Use overlapping images with parallax from one lens. Determine scale from a known baseline or measured distance. Multiply camera translations and 3D positions by that same scale. Binary conversion preserves the units.
@@ -99,7 +113,39 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 | Phone photos, single perspective sequence | 24 LoopMap and 12 Omega views, each trained for 500 headless steps. |
 | Native Studio SLAM and custom providers | Earlier checks covered phone photos, derived videos, stitched panoramas, MAX2 and a synthetic wall provider. |
 
-The tests establish handoff and training, with no survey ground truth. Long recordings still require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+The tests establish handoff and training, with no survey ground truth. Long 360° recordings may require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+
+## Indoor scan
+
+[Capture Bridge 75aba0b](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/75aba0bc3d945e172098a58a5bdb08825a8bcc24) processed 405 real photos of one room in capture order. We timed one reconstruction with an empty batch cache and one training run on all 405 views.
+
+**Training hardware** · NVIDIA GeForce RTX 5070 Ti with 16 GB of VRAM, Intel Core i7-14700F, and 96 GB of RAM.
+
+| Stage | Result | Time |
+| --- | --- | ---: |
+| LoopMap | 384 × 288 pixels, 405 cameras, 159,975 initial points | 166.4 s |
+| 3DGS training | MRNF, 15,000 steps, 1,400,000 Gaussians | 137.5 s |
+
+LoopMap ran one anchor batch and six overlapping windows of 96 views each. The worker wrote each photo once. Reconstruction time includes weight verification, image preparation, inference, alignment, and COLMAP export.
+
+The CPU refinement step matched 3,759 image pairs and ran three rounds of triangulation and bundle adjustment. It kept all 405 cameras. The merged cloud contains 82,454 SfM points and the 159,975 original LoopMap points. Studio trained on all views with **Undistort** enabled and seed 42. The training time comes from Studio's completion log. The table excludes CPU refinement, video rendering, and encoding.
+
+The [16-second replay](../THIRD_PARTY_NOTICES.md#indoor-scan) traces the camera positions, shows the merged 242,429-point cloud, and follows a virtual camera through the trained scene. The replay keeps computer screens out of view and avoids close-ups of personal items. The dataset has no verified metric scale.
+
+### PSNR on the indoor scan
+
+Peak signal-to-noise ratio (PSNR) measures how closely the rendered pixels match the reference photo. Higher values in decibels mean less pixel error under the same evaluation settings. PSNR does not measure camera position error or physical scale.
+
+| Run | 3DGS training views | Scored views | Mean PSNR |
+| --- | ---: | ---: | ---: |
+| Separate validation run | 354 | 51 held out from 3DGS training | **32.26 dB** |
+| Model shown in the animation | 405 | All 405 training views | 33.36 dB |
+
+Both runs used the same refined cameras and initial point cloud, which came from all 405 photos. Only the 3DGS training split changed. For validation, Studio sorted the filenames, held out the first image and every eighth image after it, and trained on the remaining 354 views. This tests how the splats render views withheld from training. The earlier pose and point estimates still had access to those photos.
+
+The input photos were 1920 × 1440. Studio trained on the refined 1536 × 1152 dataset with MRNF, 15,000 steps, a 1.4 million Gaussian cap, seed 42, and **Undistort** enabled. Studio mapped each render back to the original lens projection and scored valid pixels at 1536 × 1152. On average, 98.74% of each image was valid. The table averages the per-image scores in dB. Both evaluations used `--eval-space distorted` and `--no-calibration-correction`. The validation run used `--eval --test-every 8`. The animation model was evaluated after training with `eval --eval-all`.
+
+The 137.5 s training time belongs to the 405-view run. It excludes both PSNR evaluations and the separate validation run.
 
 ## Wietrznia
 

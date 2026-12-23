@@ -16,6 +16,7 @@ The plugin package contains the bridge source, manifest, documentation and licen
 
 ## Host and optional worker
 
+- Panel guides show Capture Bridge in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda) on Windows (GPL-3.0-or-later). The screenshots use example paths and show the photo and video settings.
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE) is GPL-3.0-or-later with a specific [NVIDIA GPU library exception](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE-EXCEPTION.txt). The host exception is specific to its terms. Review it before redistributing a host build.
 - Host components [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/anycalib/MODEL_CARD.md) and [DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/da3/MODEL_CARD.md) are identified by the host as Apache-2.0 for code and weights. Studio SLAM requests sparse tracking with dense depth disabled. The separate native Capture playback route uses Studio settings.
 - The checkout downloader uses [Hugging Face Hub](https://github.com/huggingface/huggingface_hub) ([Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)). [Checkpoint pins](worker/checkpoints.py) use the official file sizes and SHA-256 values. The ZIP omits the downloader.
@@ -54,8 +55,14 @@ GoPro Player and Insta360 Studio are vendor products under their respective term
 
 ## Optional enhancements
 
-- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). The worker prepares a binary prior and calls the external tool without changes.
+- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). The helper stays external and unmodified. The Linux and Windows adapter in `worker/native_refine.py` follows the upstream fast pipeline with CPU COLMAP, selective pair expansion, and native distorted image output.
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). The worker redirects model loading to local files and filters correspondences before triangulation. Check the encoder terms separately.
+
+## Indoor scan
+
+The project owner supplied 405 private photos for this experiment. The README shows a rendered excerpt. The source photos, camera files, and trained scene stay local. The research terms for LoopMap above apply to the reconstruction.
+
+[Capture Bridge](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/75aba0bc3d945e172098a58a5bdb08825a8bcc24) and the pose refinement tools above produced the poses and geometry. [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda) trained and rendered the scene. Both projects use GPL-3.0-or-later. The presentation uses a cutaway point cloud, selected camera frustums, an independent camera path, and FFmpeg encoding.
 
 ## Wietrznia
 

@@ -15,11 +15,11 @@ VIEWS = {"perspective": 1, "cube": 6, "lens": 8}
 
 
 def frame_limit(layout, requested, engine):
-    # Keep the larger sequence budget specific to the tested LoopMap schedule.
-    budget = 24
-    if engine == "loopmap":
-        budget = 48 if layout == "perspective" else 96
-    return min(requested, budget // VIEWS[layout])
+    """None selects the whole perspective sequence. Preserve complete panorama rigs."""
+    if layout == "perspective" and engine in ENGINES:
+        return requested
+    maximum = (96 if engine == "loopmap" else 24) // VIEWS[layout]
+    return maximum if requested is None else min(requested, maximum)
 
 
 def image_edge(view_count):
@@ -47,7 +47,7 @@ def runtime(engine, checkpoint, acknowledged, cancel):
 
 
 def prepare_inputs(mode, source, job, fps, cap, cancel, start):
-    if cap < 2:
+    if cap is not None and (not isinstance(cap, int) or cap < 2):
         raise ValueError("Allow at least two source frames for reconstruction.")
     if mode in ("photos", "panorama"):
         files = [p for p in source.iterdir() if p.is_file() and p.suffix.lower() in bridge.PHOTOS]
@@ -55,13 +55,22 @@ def prepare_inputs(mode, source, job, fps, cap, cancel, start):
         return [str(p) for p in files[:cap]]
     out = job / "sample"
     bridge.sample(mode, source, out, fps, cap, cancel, record_indices=True, start=start)
-    return [str(p) for p in sorted((out / "frames").glob("*.jpg"))]
+    return [str(p) for p in sorted((out / "frames").glob("*.jpg"), key=lambda p: int(p.stem))]
+
+
+def _native_helper():
+    if "CAPTURE_BRIDGE_REFINE" in os.environ:
+        return None
+    return Path.home() / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
 
 
 def enhancement_resource(method, mode):
     if method == "none":
         return None
     if method == "refine" and mode in ("photos", "video"):
+        helper = _native_helper()
+        if helper and helper.is_file() and shutil.which("colmap"):
+            return helper
         tool = shutil.which(os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
         if not tool or not shutil.which("colmap"):
             raise ValueError("Set up prior-pose-refine and COLMAP first.")
@@ -80,6 +89,7 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     status("Verifying local model weights")
     python, path = runtime(engine, checkpoint, acknowledged, cancel)
     resource = enhancement_resource(enhancement, mode)
+    use_native = enhancement == "refine" and resource == _native_helper()
     layout = "cube" if mode in ("panorama", "spherical") else "perspective"
     if avoid_seams:
         if mode != "spherical" or source.suffix.lower() != ".360":
@@ -99,7 +109,11 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     script = Path(__file__).resolve().parent / "worker/predict.py"
     run_command([python, "-I", str(script), str(request)], job / "model.log", cancel, status=status)
     result = job / "dataset"
-    if resource is not None:
+    if use_native:
+        from .worker.native_refine import refine
+        refine(job, python, resource, cancel, status, run_command)
+        result = job / "refined/dataset"
+    elif resource is not None:
         command = [python, "-I", str(script.with_name("enhance.py")), enhancement, str(job), str(resource)]
         run_command(command, job / "enhancement.log", cancel, status=status)
         if enhancement == "refine":

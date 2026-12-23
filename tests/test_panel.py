@@ -45,11 +45,43 @@ class PanelTests(unittest.TestCase):
             self.lf.ui.get_current_language.return_value = lang
             view.draw(ui)
             ui.button.assert_called_with(label)
+            ui.slider_int.assert_not_called()
+            ui.text_wrapped.assert_any_call("全部照片" if lang == "zh" else "All photos")
+            ui.text_wrapped.assert_any_call("分批 · 自動" if lang == "zh" else "Batching · Automatic")
+        self.lf.ui.get_current_language.return_value = "en"
+        view.engine = "omega"
+        ui.reset_mock()
+        view.draw(ui)
+        ui.slider_int.assert_not_called()
+        ui.combo.assert_any_call("Frame Limit", 0, ["All", "Custom"])
+        ui.text_wrapped.assert_any_call("Batching · Automatic")
         self.plugin.on_unload()
         self.lf.ui.remove_tick_callback.assert_called_once_with(self.plugin._advance)
         self.lf.unregister_class.assert_called_once_with(panel)
         self.assertTrue(flow.cancel.is_set())
         self.assertIsNone(self.plugin.flow)
+
+    def test_advanced_limit_is_optional_and_scoped_to_model_and_input(self):
+        view = self.plugin.CapturePanel()
+        view.engine = "loopmap"
+        ui = Mock()
+        ui.collapsing_header.return_value = False
+        self.assertIsNone(view.perspective_limit(ui, "photos", str))
+        ui.combo.assert_not_called()
+        ui.collapsing_header.return_value = True
+        ui.combo.return_value = True, 1
+        ui.input_int.return_value = True, 1200
+        self.assertEqual(view.perspective_limit(ui, "photos", str), 1200)
+        ui.collapsing_header.return_value = False
+        self.assertEqual(view.perspective_limit(ui, "photos", str), 1200)
+        self.assertIsNone(view.perspective_limit(ui, "video", str))
+        ui.text_wrapped.assert_any_call("All sampled frames")
+        view.engine = "omega"
+        self.assertIsNone(view.perspective_limit(ui, "photos", str))
+        view.engine = "loopmap"
+        ui.collapsing_header.return_value = True
+        ui.combo.return_value = True, 0
+        self.assertIsNone(view.perspective_limit(ui, "photos", str))
 
     def test_redraw_preserves_prepared_max2_and_uses_real_limits(self):
         view = self.plugin.CapturePanel()
@@ -94,6 +126,19 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(flow.history[1], (2, "Preparing model images", "96 / 96"))
         view.progress(ui, flow, str)
         ui.progress_bar.assert_called_with(6 / 9, "Step 6 of 9")
+        flow.events.put(("progress", (14, "LoopMap batch · 3 / 7 · 96 views")))
+        flow.tick(self.lf)
+        view.progress(ui, flow, str)
+        ui.progress_bar.assert_called_with(7 / 9, "Step 7 of 9")
+        ui.text_wrapped.assert_any_call("LoopMap batch · 3 / 7 · 96 views")
+        view.engine = "omega"
+        flow.events.put(("progress", (15, "VGGT-Omega batch · 2 / 3 · 24 views")))
+        flow.tick(self.lf)
+        ui.reset_mock()
+        view.progress(ui, flow, str)
+        ui.progress_bar.assert_called_with(7 / 9, "Step 7 of 9")
+        ui.text_wrapped.assert_any_call("VGGT-Omega batch · 2 / 3 · 24 views")
+        self.assertEqual(self.plugin.panels.localization.translator("zh")("VGGT-Omega batch"), "VGGT-Omega 批次")
         view.on_unmount(doc)
         self.lf.ui.remove_tick_callback.assert_called_once_with(view._callback)
         doc.remove_data_model.assert_called_once_with("capture_bridge_progress")

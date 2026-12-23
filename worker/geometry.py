@@ -8,6 +8,8 @@ import numpy as np
 from PIL import Image, ImageOps
 from scipy.spatial.transform import Rotation
 
+from .sequence import array
+
 EDGE = 512
 
 
@@ -56,14 +58,14 @@ def sampling_grid(face, width, height):
     return cv2.convertMaps(u, np.clip(v, 0, height - 1), cv2.CV_16SC2)
 
 
-def prepare(paths, layout, edge=EDGE, report=None):
+def prepare(paths, layout, edge=EDGE, report=None, *, scratch=None):
     rig = faces(layout, edge)
     if len(paths) < 2:
         raise ValueError("At least two source captures are required.")
     views = []
     grids = []
     size = None
-    for path in paths:
+    for index, path in enumerate(paths):
         with Image.open(path) as file:
             photo = ImageOps.exif_transpose(file).convert("RGB")
         w, h = photo.size
@@ -80,10 +82,12 @@ def prepare(paths, layout, edge=EDGE, report=None):
         else:
             if size is None:
                 size = tuple(max(16, round(edge * n / max(w, h) / 16) * 16) for n in (w, h))
-            views.append(np.asarray(ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS)))
+                views = array((len(paths), size[1], size[0], 3), np.uint8, scratch)
+            views[index] = np.asarray(ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS))
         if report:
-            report(f"Preparing model images · {len(views)} / {len(paths) * (len(rig) or 1)}")
-    return np.stack(views), rig
+            done = len(views) if rig else index + 1
+            report(f"Preparing model images · {done} / {len(paths) * (len(rig) or 1)}")
+    return (np.stack(views) if rig else views), rig
 
 
 def constrain_group(rotations, centers, relative):
@@ -130,7 +134,7 @@ def cameras(rgb, rig, c2w, intrinsics):
 def seeds(rgb, depth, confidence, extrinsics, budget=160_000):
     """Sample valid depth pixels evenly per view in raster order, preserving RGB alignment."""
     rotations, centers, params = extrinsics
-    quota = budget // len(rgb)
+    quota = max(1, budget // len(rgb))
     for i, image in enumerate(rgb):
         good = np.isfinite(depth[i]) & (depth[i] > 0)
         if confidence is not None:

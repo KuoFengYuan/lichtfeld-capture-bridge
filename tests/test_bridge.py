@@ -42,6 +42,42 @@ class Inputs(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.stream = dict(index=0, width=2048, height=1024)
 
+    def test_all_photos_and_custom_limit_preserve_natural_order(self):
+        paths = [self.root / f"img{i}.jpg" for i in range(1, 626)]
+        with (patch.object(Path, "iterdir", return_value=paths[::-1]),
+              patch.object(Path, "is_file", return_value=True)):
+            for limit in (None, 610):
+                files = models.prepare_inputs("photos", self.root, self.root, 1, limit, None, 0)
+                self.assertEqual(files, list(map(str, paths[:limit])))
+
+    def test_video_limit_is_optional_only_for_perspective(self):
+        source = self.root / "input.mp4"
+        source.touch()
+
+        def decode(args, cwd, **kwargs):
+            for name in ("000001.jpg", "000002.jpg"):
+                (cwd / "frames" / name).write_bytes(b"image")
+            from unittest.mock import MagicMock
+            command = MagicMock()
+            command.__enter__.return_value.poll.return_value = 0
+            command.__enter__.return_value.returncode = 0
+            return command
+
+        with (patch.object(bridge, "probe", return_value=[self.stream]),
+              patch.object(bridge, "tool", return_value="ffmpeg"),
+              patch.object(bridge.subprocess, "Popen", side_effect=decode) as command):
+            for limit in (None, 2400):
+                bridge.sample("video", source, self.root / str(limit), fps=3, limit=limit, start=5)
+                args = command.call_args.args[0]
+                self.assertEqual(args[args.index("-ss") + 1], "5")
+                self.assertIn("fps=3", args)
+                if limit is None:
+                    self.assertNotIn("-frames:v", args)
+                else:
+                    self.assertEqual(args[args.index("-frames:v") + 1], str(limit))
+                with self.assertRaises(ValueError):
+                    bridge.sample("spherical", source, self.root / "360", limit=limit)
+
     def test_projection_is_explicit(self):
         for mode, route in (("video", "perspective"), ("spherical", "equirectangular")):
             self.assertEqual(bridge.plan(mode, Path("p.MOV"), [self.stream])["route"], route)
@@ -132,10 +168,16 @@ class Inputs(unittest.TestCase):
             self.assertEqual(ds, job / "dataset")
 
     def test_projection_budgets_are_whole_captures(self):
-        for engine, caps in (("loopmap", (48, 16, 12)), ("omega", (24, 4, 3))):
+        for engine, caps in (("loopmap", (700, 16, 12)), ("omega", (700, 4, 3))):
+            self.assertIsNone(models.frame_limit("perspective", None, engine))
+            self.assertEqual(models.frame_limit("perspective", 4200, engine), 4200)
+            self.assertEqual(models.frame_limit("cube", None, engine), caps[1])
+            self.assertEqual(models.frame_limit("lens", None, engine), caps[2])
             for layout, cap in zip(("perspective", "cube", "lens"), caps):
-                self.assertEqual(models.frame_limit(layout, 200, engine), cap)
+                self.assertEqual(models.frame_limit(layout, 700, engine), cap)
                 self.assertEqual(models.frame_limit(layout, 2, engine), 2)
+        self.assertEqual(models.frame_limit("perspective", 405, "loopmap"), 405)
+        self.assertEqual(models.frame_limit("perspective", 405, "omega"), 405)
         self.assertEqual(models.image_edge(24), 512)
         self.assertEqual(models.image_edge(96), 384)
 
@@ -148,12 +190,59 @@ class Inputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "RoMa"):
                 models.enhancement_resource("roma", "photos")
 
+    def test_installed_refiner_and_external_override(self):
+        helper = self.root / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
+        helper.parent.mkdir(parents=True)
+        helper.touch()
+        external = self.root / "custom tool" / helper.name
+        fallback = self.root / "path" / helper.name
+        tools = {"colmap": "colmap", "prior-pose-refine": str(fallback), str(external): str(external)}
+        with (patch.object(Path, "home", return_value=self.root),
+              patch.dict(os.environ, clear=True),
+              patch.object(models.shutil, "which", side_effect=tools.get),
+              patch.object(models, "runtime", return_value=("python", "checkpoint")),
+              patch.object(models, "prepare_inputs", return_value=["1", "2", "3"])):
+            for route in ("installed", "override", "fallback"):
+                with self.subTest(route=route):
+                    if route == "override":
+                        os.environ["CAPTURE_BRIDGE_REFINE"] = str(external)
+                    elif route == "fallback":
+                        del os.environ["CAPTURE_BRIDGE_REFINE"]
+                        helper.unlink()
+                    job = self.root / route
+                    job.mkdir()
+                    commands = {}
+
+                    def run(command, log, cancel, **kwargs):
+                        commands[log.name] = command
+                        if log.name == "pairs.log":
+                            (log.parent / "pairs.json").write_text(
+                                json.dumps(dict(frames=3, selected=3, tolerance=.01)))
+                        if log.name == "verify.log":
+                            log.write_text("Registered images: 3\n")
+
+                    result = models.export_dataset("loopmap", self.root, job, "photos", 1, 3,
+                                                   threading.Event(), Mock(), run, checkpoint="",
+                                                   acknowledged=True, avoid_seams=False, start=0,
+                                                   enhancement="refine")
+                    self.assertEqual(result, job / "refined/dataset")
+                    if route == "installed":
+                        self.assertIn(str(helper), commands["merge.log"])
+                    else:
+                        expected = external if route == "override" else fallback
+                        self.assertEqual(commands["enhancement.log"][-1], str(expected))
+
     def test_default_workspace_rejects_redirect(self):
         source = self.root / "clip.mp4"
         source.touch()
         workspace = jobs.adjacent_workspace(source)
         self.assertEqual(workspace, self.root / "clip.mp4.lichtfeld")
-        workspace.symlink_to(self.root, target_is_directory=True)
+        try:
+            workspace.symlink_to(self.root, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows denied permission to create a symbolic link")
+            raise
         with self.assertRaisesRegex(ValueError, "symbolic link"):
             jobs.reconstruct("video", str(source), "", "studio", 1, 2, threading.Event(), Mock())
 
