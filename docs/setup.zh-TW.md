@@ -58,7 +58,7 @@ hf auth login
 python tools/download_weights.py --model loopmap
 ```
 
-在**本機權重檔**選擇上表的檔案，或設定以下變數後從同一終端機啟動 Studio。下載 Omega 改用 `--model vggt-omega`。下載工具與外掛會[驗證檔案](../worker/checkpoints.py)。
+在**本機權重檔**選擇上表的檔案，或設定以下變數後從同一終端機啟動 Studio。下載 Omega 改用 `--model vggt-omega`。`download_weights.py` 和外掛都會[驗證權重檔](../worker/checkpoints.py)。
 
 - Linux · `export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"`
 - PowerShell · `$env:CAPTURE_BRIDGE_WEIGHTS = Join-Path $PWD 'weights'`
@@ -84,9 +84,56 @@ colmap -h
 
 每次先啟用 `capture-colmap`，再從同一終端機啟動 Studio。若版本仍為 3.x，請檢查 `PATH` 順序。[其他安裝方式](https://colmap.github.io/install.html)
 
+<details>
+<summary>另一種安裝方式 · 從 GitHub 編譯 COLMAP 4.1.1</summary>
+
+在空白資料夾執行對應系統的指令，從[官方原始碼](https://github.com/colmap/colmap/tree/4.1.1)編譯不含 CUDA 的 COLMAP 4.1.1。LoopMap 仍需 CUDA。[官方編譯說明](https://github.com/colmap/colmap/blob/4.1.1/doc/install.rst)
+
+Git 下載原始碼，vcpkg（Windows）或 apt（Ubuntu）安裝相依套件。CMake 設定建置方式，Ninja 執行編譯。
+
+**Windows x64** · 安裝 Visual Studio 2022「使用 C++ 的桌面開發」、Git、CMake 和 Ninja，開啟 x64 Developer PowerShell。[官方 Windows 編譯流程](https://github.com/colmap/colmap/blob/4.1.1/.github/workflows/build-windows.yml)
+
+```powershell
+git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
+git clone https://github.com/microsoft/vcpkg.git
+.\vcpkg\bootstrap-vcpkg.bat
+cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DCMAKE_TOOLCHAIN_FILE=$PWD/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-release -DCUDA_ENABLED=OFF -DONNX_ENABLED=OFF `
+  "-DCMAKE_INSTALL_PREFIX=$PWD/colmap-cli"
+cmake --build build --target install --parallel 4
+Copy-Item .\build\vcpkg_installed\x64-windows-release\bin\*.dll .\colmap-cli\bin\
+$env:Path = "$PWD\colmap-cli\bin;$env:Path"
+where.exe colmap
+colmap -h
+```
+
+**Linux · Ubuntu 24.04 x86-64**
+
+```bash
+sudo apt-get update
+sudo apt-get install git cmake ninja-build build-essential libboost-program-options-dev \
+  libboost-graph-dev libboost-system-dev libeigen3-dev libopenimageio-dev openimageio-tools \
+  libmetis-dev libgoogle-glog-dev libsqlite3-dev libglew-dev libceres-dev libsuitesparse-dev \
+  libunwind-dev libmkl-full-dev
+sudo mkdir -p /usr/include/opencv4
+git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
+cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=Intel10_64lp \
+  -DCUDA_ENABLED=OFF -DGUI_ENABLED=OFF -DONNX_ENABLED=OFF -DCGAL_ENABLED=OFF -DDOWNLOAD_ENABLED=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/colmap-cli"
+cmake --build build --target install --parallel 4
+export PATH="$PWD/colmap-cli/bin:$PATH"
+command -v colmap
+colmap -h
+```
+
+確認第一個路徑指向 `colmap-cli/bin`，版本為 4.1.1。從同一終端機啟動 Studio。日後可將該目錄加入使用者的 `PATH`。
+
+</details>
+
 ### 姿態精修
 
-先[安裝 COLMAP](setup.zh-TW.md#安裝-colmap)，並準備同一鏡頭的至少三張重疊影像。從 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 原始碼目錄執行下方指令。
+先[安裝或編譯 COLMAP](setup.zh-TW.md#安裝-colmap)，並準備同一鏡頭的至少三張重疊影像。從 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 原始碼目錄執行下方指令。
 
 **Linux**
 
@@ -105,6 +152,21 @@ Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
 ```
 
 使用內建流程時請勿設定 `CAPTURE_BRIDGE_REFINE`。選**重建強化 → 姿態精修**，訓練前在 Studio 啟用 **Undistort**。配對和計時紀錄存於 `refined/work/`。
+
+<details>
+<summary>姿態精修時，COLMAP 做了什麼？</summary>
+
+Capture Bridge 會自動執行以下 [COLMAP 指令](https://colmap.github.io/cli.html)。
+
+| 指令 | 功能 |
+| --- | --- |
+| `model_converter` | 把初始相機與點雲轉成二進位模型。 |
+| `feature_extractor`、`matches_importer` | 擷取影像特徵，找出所選影像對中的對應點。 |
+| `point_triangulator`、`bundle_adjuster` | 從對應點推算 3D 位置，再一起調整相機與點以降低重投影誤差。外掛會重複這兩步，共三輪。 |
+| `model_aligner` | 將精修結果對齊原本的相機位置。 |
+| `model_analyzer` | 合併點雲後統計仍有相機姿態的影像張數，供外掛確認影像是否齊全。 |
+
+</details>
 
 ## 選擇範圍
 
@@ -178,4 +240,4 @@ MAX2 另需 Vulkan。用 `ffmpeg -hide_banner -h filter=v360_vulkan` 確認支�
 
 ## 開發
 
-在原始碼目錄執行 `python3 -m unittest discover -s tests -v` 和 `python3 tools/check_project.py`。使用 `python3 tests/make_fixture.py` 在本機產生 80 張合成影像和四秒 H.264 短片，需安裝 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)、[Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) 和支援 libx264 的 FFmpeg。程式不覆寫現有的 `test-data/local/synthetic/`。實驗輸出放在 `runs/`，一律不得提交或發布測試資料。
+在原始碼目錄用 `python3 -m unittest discover -s tests -v` 跑單元測試，用 `python3 tools/check_project.py` 檢查雙語文件與 ZIP 內容。使用 `python3 tests/make_fixture.py` 在本機產生 80 張合成影像和四秒 H.264 短片，需安裝 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)、[Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) 和支援 libx264 的 FFmpeg。程式不覆寫現有的 `test-data/local/synthetic/`。實驗輸出放在 `runs/`，一律不得提交或發布測試資料。

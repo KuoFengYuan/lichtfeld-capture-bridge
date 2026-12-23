@@ -8,7 +8,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 [Install on Linux or Windows](docs/setup.md#install) · [Set up the model](docs/setup.md#local-models). Open **Capture Bridge** in an empty project.
 
-Optional · [Install COLMAP](docs/setup.md#install-colmap) → [Set up pose refinement](docs/setup.md#pose-refinement)
+[Tool guide](README.md#tool-guide) · Optional refinement · [Install or build COLMAP](docs/setup.md#install-colmap) → [Set up pose refinement](docs/setup.md#pose-refinement)
 
 ![Choose photos, confirm research use, select pose refinement and reconstruct. Check the batch counter, enable Undistort and start training.](docs/media/panel-guide.png)
 
@@ -38,10 +38,18 @@ RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
 
 Capture Bridge runs the official models locally. A full panorama uses six overlapping faces. Original MAX2 footage also supports [SplatRig seam avoidance](docs/design.md#panoramas). The bridge uses a 512 px long edge for up to 24 views and 384 px for larger jobs. Request [LoopMap](https://huggingface.co/facebook/loopmap) and [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) separately.
 
-## Other workflows
+## Tool guide
 
-- **Existing COLMAP export** — Select **COLMAP dataset → Check dataset** and choose the folder containing `images/` and `sparse/0/`.
-- **Sparse reconstruction** — Use **Studio SLAM** without the Meta checkpoints.
-- **Playback tracking** — Choose **Video → Track video in Studio Capture** to see pose and point updates from a recording. Live camera input is pending.
+| Tool or action | When to use it | What it does |
+| --- | --- | --- |
+| [ffprobe and FFmpeg](docs/setup.md#media-tools) | Video or panoramas | ffprobe checks media properties. FFmpeg extracts video frames at the selected sample rate. |
+| [LoopMap or VGGT-Omega](docs/setup.md#local-models) | Reconstruct from images | Both estimate camera poses and depth to build a colored point cloud. LoopMap aligns overlapping batches automatically. |
+| Studio SLAM | Reconstruct without Meta weights | Tracks the camera and builds a sparse point cloud. |
+| [prior-pose-refine](docs/setup.md#pose-refinement) | **Pose refinement** for photos or video | Selects image pairs using camera positions and shared points. Merges the original and new points after refinement. |
+| [COLMAP 4.x CLI](docs/setup.md#install-colmap) | Alongside prior-pose-refine | Matches features, triangulates 3D points and jointly adjusts cameras and points. A CPU build works. |
+| [RoMa v2 seeds](docs/setup.md#enhancements) | Add points while keeping camera poses fixed | PyCOLMAP reads the camera poses. RoMa matches views. Only points that pass geometric checks are added. |
+| COLMAP dataset → Check dataset | Reuse an existing reconstruction | Checks the folder containing `images/` and `sparse/0/`. No COLMAP installation required. |
+| Video → Track video in Studio Capture | Follow tracking during playback | Updates poses and points from a recording. Live camera input is pending. |
+| Start training | After importing and inspecting the scene | Starts 3DGS training in LichtFeld Studio. |
 
 [Validation](docs/design.md#verification) covers both official checkpoints, COLMAP import and 3DGS training. Original X5/X6 footage remains untested.

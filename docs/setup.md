@@ -58,7 +58,7 @@ hf auth login
 python tools/download_weights.py --model loopmap
 ```
 
-Choose the file under **Checkpoint** or set the variable below and launch Studio from that shell. Use `--model vggt-omega` for Omega. The downloader and plugin [verify the files](../worker/checkpoints.py).
+Choose the file under **Checkpoint** or set the variable below and launch Studio from that shell. Use `--model vggt-omega` for Omega. `download_weights.py` and the plugin [verify the weights](../worker/checkpoints.py).
 
 - Linux · `export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"`
 - PowerShell · `$env:CAPTURE_BRIDGE_WEIGHTS = Join-Path $PWD 'weights'`
@@ -84,9 +84,56 @@ colmap -h
 
 Activate `capture-colmap` before each session and launch Studio from that terminal. If you still see 3.x, check your `PATH` order. [Other installation methods](https://colmap.github.io/install.html)
 
+<details>
+<summary>Alternative · Build COLMAP 4.1.1 from GitHub</summary>
+
+Start in an empty folder. Run the block for your OS to build [COLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) without CUDA. LoopMap still needs CUDA. [Build instructions](https://github.com/colmap/colmap/blob/4.1.1/doc/install.rst)
+
+Git downloads the source. vcpkg (Windows) or apt (Ubuntu) installs dependencies. CMake configures the build and Ninja runs the compiler.
+
+**Windows x64** · Install Visual Studio 2022 with Desktop development with C++, Git, CMake and Ninja. Open x64 Developer PowerShell. [Windows build](https://github.com/colmap/colmap/blob/4.1.1/.github/workflows/build-windows.yml)
+
+```powershell
+git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
+git clone https://github.com/microsoft/vcpkg.git
+.\vcpkg\bootstrap-vcpkg.bat
+cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DCMAKE_TOOLCHAIN_FILE=$PWD/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-release -DCUDA_ENABLED=OFF -DONNX_ENABLED=OFF `
+  "-DCMAKE_INSTALL_PREFIX=$PWD/colmap-cli"
+cmake --build build --target install --parallel 4
+Copy-Item .\build\vcpkg_installed\x64-windows-release\bin\*.dll .\colmap-cli\bin\
+$env:Path = "$PWD\colmap-cli\bin;$env:Path"
+where.exe colmap
+colmap -h
+```
+
+**Linux · Ubuntu 24.04 x86-64**
+
+```bash
+sudo apt-get update
+sudo apt-get install git cmake ninja-build build-essential libboost-program-options-dev \
+  libboost-graph-dev libboost-system-dev libeigen3-dev libopenimageio-dev openimageio-tools \
+  libmetis-dev libgoogle-glog-dev libsqlite3-dev libglew-dev libceres-dev libsuitesparse-dev \
+  libunwind-dev libmkl-full-dev
+sudo mkdir -p /usr/include/opencv4
+git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
+cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=Intel10_64lp \
+  -DCUDA_ENABLED=OFF -DGUI_ENABLED=OFF -DONNX_ENABLED=OFF -DCGAL_ENABLED=OFF -DDOWNLOAD_ENABLED=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/colmap-cli"
+cmake --build build --target install --parallel 4
+export PATH="$PWD/colmap-cli/bin:$PATH"
+command -v colmap
+colmap -h
+```
+
+Confirm that the first path points to `colmap-cli/bin` and the version is 4.1.1. Launch Studio from this terminal. For future sessions, add that folder to your user `PATH`.
+
+</details>
+
 ### Pose refinement
 
-[Install COLMAP](setup.md#install-colmap) first. Use at least three overlapping views from one lens. Run the commands below from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout.
+[Install or build COLMAP](setup.md#install-colmap) first. Use at least three overlapping views from one lens. Run the commands below from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout.
 
 **Linux**
 
@@ -105,6 +152,21 @@ Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
 ```
 
 Leave `CAPTURE_BRIDGE_REFINE` unset. Choose **Enhancement → Pose refinement**. Enable **Undistort** in Studio before training. See `refined/work/` for pair counts and timings.
+
+<details>
+<summary>What runs during pose refinement?</summary>
+
+Capture Bridge runs these [COLMAP commands](https://colmap.github.io/cli.html) automatically.
+
+| Command | Purpose |
+| --- | --- |
+| `model_converter` | Converts the initial cameras and points to a binary model. |
+| `feature_extractor`, `matches_importer` | Finds distinctive features and matches them across selected image pairs. |
+| `point_triangulator`, `bundle_adjuster` | Reconstructs 3D points and adjusts cameras and points to reduce reprojection error. The bridge repeats this three times. |
+| `model_aligner` | Aligns the refined model with the original camera positions. |
+| `model_analyzer` | Reports how many images remain registered after the helper merges the point clouds. |
+
+</details>
 
 ## Select a range
 
@@ -178,4 +240,4 @@ MAX2 also requires Vulkan. Check that `ffmpeg -hide_banner -h filter=v360_vulkan
 
 ## Development
 
-Run `python3 -m unittest discover -s tests -v` and `python3 tools/check_project.py` from the checkout. Generate an 80-image sequence and a four-second H.264 clip locally with `python3 tests/make_fixture.py`. This requires [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt), [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) and FFmpeg with libx264. The script refuses to overwrite `test-data/local/synthetic/`. Use `runs/` for private results. Never commit or publish test data.
+From the checkout, run `python3 -m unittest discover -s tests -v` for unit tests and `python3 tools/check_project.py` to check both languages and the ZIP. Generate an 80-image sequence and a four-second H.264 clip locally with `python3 tests/make_fixture.py`. This requires [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt), [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) and FFmpeg with libx264. The script refuses to overwrite `test-data/local/synthetic/`. Use `runs/` for private results. Never commit or publish test data.
