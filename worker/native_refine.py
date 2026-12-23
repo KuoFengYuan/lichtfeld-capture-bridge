@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run the external prior-pose-refine helper and CPU COLMAP without Bash on Windows.
+"""Run the external prior-pose-refine helper and CPU COLMAP without Bash on Linux and Windows.
 
 Stage order follows KuoFengYuan/prior-pose-refine b4529a7 (MIT). The bridge
 selects extra pairs for difficult views and leaves undistortion to Studio.

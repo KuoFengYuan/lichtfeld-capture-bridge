@@ -4,6 +4,18 @@
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
+## Panel guide
+
+[Install on Linux or Windows](docs/setup.md#install) · [Set up the model](docs/setup.md#local-models). Open **Capture Bridge** in an empty project.
+
+| Panel | Action |
+| --- | --- |
+| 1. Capture | **Source → Photos → Folder**. For **Video**, choose **File** and set **Sample FPS** under Reconstruction. |
+| 2. Reconstruction | Select **Engine → LoopMap** and confirm **Research use**. Keep **Enhancement → Off** for a preview or choose [**Pose refinement**](docs/setup.md#pose-refinement). |
+| Run | **Frame limit** caps the total at 600 by default. Click **Reconstruct** and follow the automatic batch counter. |
+| 3. Import | Review cameras and points after automatic import. If prompted, open an empty project and click **Import dataset**. |
+| 4. Gaussian splats | For native pose refinement, enable **Undistort** in Studio before clicking **Start training**. |
+
 ![Six drone passes over Wietrznia Quarry, from LoopMap cameras and points to the trained 3DGS flyover](docs/media/wietrznia.webp)
 
 **Wietrznia Quarry** · 48 real aerial photos · ~309 m between the farthest cameras. [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [Experiment and timings](docs/design.md#wietrznia)
@@ -25,12 +37,6 @@ RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
 | [Custom model](docs/design.md) | Supply calibrated views and XYZRGB points or a COLMAP folder. |
 
 Capture Bridge runs the official models locally. A full panorama uses six overlapping faces. Original MAX2 footage also supports [SplatRig seam avoidance](docs/design.md#panoramas). The bridge uses a 512 px long edge for up to 24 views and 384 px for larger jobs. Request [LoopMap](https://huggingface.co/facebook/loopmap) and [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) separately.
-
-## Get started
-
-1. Run `python3 package_plugin.py`. [Install the ZIP](docs/setup.md#install) from `dist/` and load **Capture Bridge** in **Plugin Marketplace**.
-2. [Set up the local model environment](docs/setup.md#local-models) and select your authorized checkpoint. Open an empty project and choose your source and engine. [Enhancements](docs/setup.md#enhancements) are optional.
-3. Click **Reconstruct**. Studio saves beside the source and opens the scene in **Projects**. Review the scene before choosing **Start training**.
 
 ## Other workflows
 

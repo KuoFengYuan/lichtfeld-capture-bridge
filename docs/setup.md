@@ -4,26 +4,45 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 
 ## Install
 
-1. Use a [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) build with plugin API v1, panels and capabilities. Studio SLAM needs `--slam`, `--slam-no-dense` and `--slam-equirectangular`.
-2. Run `python3 package_plugin.py`. Extract the ZIP under `~/.lichtfeld/plugins/` so that `lichtfeld_capture_bridge/pyproject.toml` is directly below it. Tested on Linux. Windows uses `%USERPROFILE%` and remains untested.
-3. Refresh **Plugin Marketplace** or restart Studio. Load **Capture Bridge**. The tab follows the Studio language, with English and Traditional Chinese labels.
-4. For Meta models, review the [terms](../THIRD_PARTY_NOTICES.md), prepare the separate environment below and confirm research use per model and session.
-5. To remove the tab, finish active imports or training, then unload the plugin. Close Studio before replacing files.
+1. Close [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) before updating. Use a build with plugin API v1, panels and capabilities.
+2. Build in the checkout. Extract `dist/lichtfeld_capture_bridge.zip` into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it.
+
+| System | Build | Plugins folder |
+| --- | --- | --- |
+| Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
+| Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
+
+3. Load **Capture Bridge** in **Plugin Marketplace**. See the [panel guide](../README.md#panel-guide) and check the [model terms](../THIRD_PARTY_NOTICES.md).
 
 ## Local models
 
-Use a dedicated CUDA environment outside Studio. The Linux example uses Python 3.12 and [PyTorch](https://pytorch.org/get-started/locally/) for CUDA 12.8. Install only the official model packages you plan to run. The shared dependency list supplies a single headless OpenCV build for both.
+Use a Python 3.12 terminal with Git and CUDA. Skip this step if the worker is already installed.
+
+**Linux**
 
 ```bash
 python3.12 -m venv ~/.local/share/lichtfeld-capture-bridge/venv
 source ~/.local/share/lichtfeld-capture-bridge/venv/bin/activate
+```
+
+**Windows PowerShell**
+
+```powershell
+$venv = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/venv'
+python -m venv $venv
+& "$venv\Scripts\Activate.ps1"
+```
+
+**Both systems** · Install [PyTorch](https://pytorch.org/get-started/locally/) for CUDA 12.8 and the shared packages. Of the last two commands, run only those for your chosen models.
+
+```text
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow einops safetensors 'huggingface_hub>=1.0'
 python -m pip install --no-deps git+https://github.com/facebookresearch/loopmap.git@551a64e4ec9ec6f1b6e22516589888ed719cee05
 python -m pip install --no-deps git+https://github.com/facebookresearch/vggt-omega.git@48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6
 ```
 
-Set `CAPTURE_BRIDGE_PYTHON` to an absolute Python executable before launching Studio if you use another environment. The worker takes local files only. Reduce the frame limit on smaller GPUs. See the job's `model.log` for diagnostics.
+For another environment, set `CAPTURE_BRIDGE_PYTHON` to its absolute Python executable path before starting Studio.
 
 ### Local checkpoints
 
@@ -34,17 +53,29 @@ Request access to [LoopMap](https://huggingface.co/facebook/loopmap) and [VGGT-O
 | [LoopMap](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/model.safetensors) | `weights/loopmap/model.safetensors` |
 | [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/vggt_omega_1b_512.pt) | `weights/vggt-omega/vggt_omega_1b_512.pt` |
 
-```bash
+```text
 hf auth login
 python tools/download_weights.py --model loopmap
-export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
 ```
 
-Use `--model vggt-omega` for Omega or omit the flag for both. The downloader preserves existing files. The downloader and bridge check size and SHA-256 against [official file metadata](../worker/checkpoints.py). Git and the ZIP exclude weights and credentials. Launch Studio from the same shell or choose the file under **Checkpoint**. A blank path uses `CAPTURE_BRIDGE_WEIGHTS`, falling back to `weights/` inside the installed plugin.
+Choose the file under **Checkpoint** or set the variable below and launch Studio from that shell. Use `--model vggt-omega` for Omega. The downloader and plugin [verify the files](../worker/checkpoints.py).
 
-### Windows pose refinement
+- Linux · `export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"`
+- PowerShell · `$env:CAPTURE_BRIDGE_WEIGHTS = Join-Path $PWD 'weights'`
 
-For **Pose refinement** on Windows, put CPU COLMAP 4.x on PATH. Copy the unmodified helper and license from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) into the model environment's data folder. From that checkout, run these commands in PowerShell.
+### Pose refinement
+
+Use at least three overlapping views from one lens. Put COLMAP 4.x on PATH. Run these commands from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout. Both systems use CPU COLMAP without PyCOLMAP.
+
+**Linux**
+
+```bash
+dest="$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine"
+mkdir -p "$dest"
+cp prior_pose_refine.py LICENSE "$dest/"
+```
+
+**Windows PowerShell**
 
 ```powershell
 $dest = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/prior-pose-refine'
@@ -52,15 +83,13 @@ New-Item -ItemType Directory -Path $dest -Force
 Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
 ```
 
-Leave `CAPTURE_BRIDGE_REFINE` unset for the native Windows path. This path uses the helper directly and does not require PyCOLMAP or Bash. Select **Photos** or **Video**, then **Pose refinement**. Enable **Undistort** in Studio before training with the resulting OPENCV cameras. Inspect `refined/work/pairs.json`, `timing.json`, and the stage logs for diagnostics.
+Leave `CAPTURE_BRIDGE_REFINE` unset. Choose **Enhancement → Pose refinement**. Enable **Undistort** in Studio before training. See `refined/work/` for pair counts and timings.
 
 ## Select a range
 
-For **Photos** or **Video** with **LoopMap**, keep **Batching · Automatic**. Set **Frame limit** to the total number of images you want, up to 600. For video, choose **Sample FPS**. Keep adjacent views in capture order and maintain visual overlap. Click **Reconstruct**. The worker reports the GPU, available memory, current batch, and alignment progress in the panel and in `model.log`. A CUDA allocation failure during inference triggers a new plan with smaller batches. If a job fails, start a fresh reconstruction. The previous job stays in its own directory.
-
-For example, choose **360 video → LoopMap → Avoid MAX2 seams** with the original MAX2 file. Confirm **Research use**. Set **Start (s)** to 1, **Sample FPS** to 1 and **Frame limit** to 12 for a requested span of 1–12 seconds. That produces up to 96 views. Use 2 fps for faster motion and more overlap. Frame count, sampling rate and remaining footage determine the actual span. For MAX2, reaching a later start time can require decoding earlier frames. Choose another starting time to process a different part of a long recording. Each job has its own coordinates.
-
-**Reconstruct** displays elapsed time, view counts, the current stage and six recent events. The nine steps indicate milestones. GPU inference shows the elapsed time without estimating time remaining. See `model.log` for local worker events and diagnostics. If VRAM runs out, finish other GPU workloads and reduce the frame limit. The bridge switches to a smaller grid above 24 views, so reducing to 24 may increase resolution.
+- **Photos or Video** · Keep overlapping views in capture order. LoopMap sizes batches to fit VRAM and retries with smaller batches on a CUDA allocation failure.
+- **MAX2** · Select **360 video → LoopMap → Avoid MAX2 seams**. Start at 1 s with 1 fps and a limit of 12 groups for up to 96 views.
+- **During reconstruction** · Watch the batch, stage and elapsed time. Click **Cancel reconstruction** to stop. See `model.log` for details.
 
 ## Inputs
 
@@ -97,9 +126,12 @@ This example uses a local model with at most one enhancement. Studio lists the n
 
 ### Enhancements
 
-Both options run after local Meta inference. Leave **Off** for the quickest preview. Install [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) in the worker with `python -m pip install pycolmap==4.1.1`.
+Keep **Off** for a preview. [Pose refinement](setup.md#pose-refinement) merges the original and SfM points.
 
-- **Pose refinement** requires at least three overlapping photos or video frames from one lens. On Linux with Bash 5+ and CUDA-enabled COLMAP 4.x, set up [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) and COLMAP on PATH, or set `CAPTURE_BRIDGE_REFINE` to the absolute script path with COLMAP on PATH. The worker restores detail up to 1536 px, prepares `prior/` and opens `refined/dataset/` with new SfM points. Scale stays relative.
+For RoMa or the external script only, install [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) with `python -m pip install pycolmap==4.1.1` in the model environment.
+
+- **External refinement** · Set `CAPTURE_BRIDGE_REFINE` to override the native helper. Without the helper, the bridge looks for [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) on PATH. That script needs Bash 5+ and CUDA-enabled COLMAP 4.x.
+
 - **RoMa v2 seeds** adds geometrically checked points without changing poses. Install the optional matcher below. `roma.json` records the support counts. Studio opens `supplemented/` if points pass, otherwise the original dataset. Inspect `enhancement.log` if processing fails. The original `dataset/` remains usable.
 
 ```bash
@@ -116,6 +148,8 @@ git -C "$hub/facebookresearch_dinov3_$rev" checkout --detach "$rev"
 Skip the clone if the matching DINOv3 cache already exists. Review the [model notices](../THIRD_PARTY_NOTICES.md) first.
 
 ## Media tools
+
+Studio SLAM needs `--slam`, `--slam-no-dense` and `--slam-equirectangular`.
 
 Use `ffprobe` for video inspection and panorama checks. For video sampling install FFmpeg. For Studio SLAM panorama sequences install `ffmpeg` with the image sequence reader, scaling and libx264. Override paths with `CAPTURE_BRIDGE_FFPROBE`, `CAPTURE_BRIDGE_FFMPEG` or `CAPTURE_BRIDGE_STUDIO`. Linux detects the running Studio executable.
 

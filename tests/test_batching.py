@@ -5,7 +5,9 @@ import unittest
 from unittest.mock import Mock
 
 try:
+    import cv2
     import numpy as np
+    from PIL import Image
     from scipy.spatial.transform import Rotation
 except ModuleNotFoundError:
     np = None
@@ -120,7 +122,19 @@ class Batching(unittest.TestCase):
             call.side_effect = FileNotFoundError()
             self.assertEqual(predict.available_memory(torch), torch.cuda.mem_get_info.return_value)
 
-    def test_windows_refine_keeps_stages_separate_and_merges_without_second_image_export(self):
+    def test_linux_budget_uses_cuda_device_memory(self):
+        from unittest.mock import patch
+        from worker import predict
+
+        torch = Mock()
+        torch.cuda.mem_get_info.return_value = (8 * 2**30, 16 * 2**30)
+        with (patch.object(predict.sys, "platform", "linux"),
+              patch("subprocess.check_output", side_effect=AssertionError)):
+            free, total = predict.available_memory(torch)
+            self.assertEqual((free, total), torch.cuda.mem_get_info.return_value)
+            self.assertEqual(batching.budget_for(free, 384), 64)
+
+    def test_refine_keeps_stages_separate_and_merges_without_second_image_export(self):
         import json
         import tempfile
         from pathlib import Path

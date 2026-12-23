@@ -149,12 +149,59 @@ class Inputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "RoMa"):
                 models.enhancement_resource("roma", "photos")
 
+    def test_installed_refiner_and_external_override(self):
+        helper = self.root / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
+        helper.parent.mkdir(parents=True)
+        helper.touch()
+        external = self.root / "custom tool" / helper.name
+        fallback = self.root / "path" / helper.name
+        tools = {"colmap": "colmap", "prior-pose-refine": str(fallback), str(external): str(external)}
+        with (patch.object(Path, "home", return_value=self.root),
+              patch.dict(os.environ, clear=True),
+              patch.object(models.shutil, "which", side_effect=tools.get),
+              patch.object(models, "runtime", return_value=("python", "checkpoint")),
+              patch.object(models, "prepare_inputs", return_value=["1", "2", "3"])):
+            for route in ("installed", "override", "fallback"):
+                with self.subTest(route=route):
+                    if route == "override":
+                        os.environ["CAPTURE_BRIDGE_REFINE"] = str(external)
+                    elif route == "fallback":
+                        del os.environ["CAPTURE_BRIDGE_REFINE"]
+                        helper.unlink()
+                    job = self.root / route
+                    job.mkdir()
+                    commands = {}
+
+                    def run(command, log, cancel, **kwargs):
+                        commands[log.name] = command
+                        if log.name == "pairs.log":
+                            (log.parent / "pairs.json").write_text(
+                                json.dumps(dict(frames=3, selected=3, tolerance=.01)))
+                        if log.name == "verify.log":
+                            log.write_text("Registered images: 3\n")
+
+                    result = models.export_dataset("loopmap", self.root, job, "photos", 1, 3,
+                                                   threading.Event(), Mock(), run, checkpoint="",
+                                                   acknowledged=True, avoid_seams=False, start=0,
+                                                   enhancement="refine")
+                    self.assertEqual(result, job / "refined/dataset")
+                    if route == "installed":
+                        self.assertIn(str(helper), commands["merge.log"])
+                    else:
+                        expected = external if route == "override" else fallback
+                        self.assertEqual(commands["enhancement.log"][-1], str(expected))
+
     def test_default_workspace_rejects_redirect(self):
         source = self.root / "clip.mp4"
         source.touch()
         workspace = jobs.adjacent_workspace(source)
         self.assertEqual(workspace, self.root / "clip.mp4.lichtfeld")
-        workspace.symlink_to(self.root, target_is_directory=True)
+        try:
+            workspace.symlink_to(self.root, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows denied permission to create a symbolic link")
+            raise
         with self.assertRaisesRegex(ValueError, "symbolic link"):
             jobs.reconstruct("video", str(source), "", "studio", 1, 2, threading.Event(), Mock())
 

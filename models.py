@@ -57,14 +57,19 @@ def prepare_inputs(mode, source, job, fps, cap, cancel, start):
     return [str(p) for p in sorted((out / "frames").glob("*.jpg"))]
 
 
+def _native_helper():
+    if "CAPTURE_BRIDGE_REFINE" in os.environ:
+        return None
+    return Path.home() / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
+
+
 def enhancement_resource(method, mode):
     if method == "none":
         return None
     if method == "refine" and mode in ("photos", "video"):
-        if os.name == "nt" and "CAPTURE_BRIDGE_REFINE" not in os.environ:
-            helper = Path.home() / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
-            if helper.is_file() and shutil.which("colmap"):
-                return helper
+        helper = _native_helper()
+        if helper and helper.is_file() and shutil.which("colmap"):
+            return helper
         tool = shutil.which(os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
         if not tool or not shutil.which("colmap"):
             raise ValueError("Set up prior-pose-refine and COLMAP first.")
@@ -83,6 +88,7 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     status("Verifying local model weights")
     python, path = runtime(engine, checkpoint, acknowledged, cancel)
     resource = enhancement_resource(enhancement, mode)
+    use_native = enhancement == "refine" and resource == _native_helper()
     layout = "cube" if mode in ("panorama", "spherical") else "perspective"
     if avoid_seams:
         if mode != "spherical" or source.suffix.lower() != ".360":
@@ -102,7 +108,7 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     script = Path(__file__).resolve().parent / "worker/predict.py"
     run_command([python, "-I", str(script), str(request)], job / "model.log", cancel, status=status)
     result = job / "dataset"
-    if enhancement == "refine" and resource.name == "prior_pose_refine.py":
+    if use_native:
         from .worker.native_refine import refine
         refine(job, python, resource, cancel, status, run_command)
         result = job / "refined/dataset"

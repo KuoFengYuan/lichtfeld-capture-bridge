@@ -54,7 +54,7 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 
 ## 選用強化功能
 
-- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). 輔助程式維持原版並獨立安裝。Windows 的 `worker/native_refine.py` 依照上游快速流程，改用 CPU 版 COLMAP、選擇性增加配對，並保留原始鏡頭畸變。
+- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). 輔助程式維持原版並獨立安裝。Linux 與 Windows 共用的 `worker/native_refine.py` 依照上游快速流程，改用 CPU 版 COLMAP、選擇性增加配對，並保留原始鏡頭畸變。
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). 背景程序改從本機載入模型並在三角化前篩選配對。編碼器另有授權條款。
 
 ## Wietrznia

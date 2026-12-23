@@ -4,6 +4,18 @@
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 
+## 介面操作
+
+[Linux 與 Windows 安裝](docs/setup.zh-TW.md#安裝) · [設定模型](docs/setup.zh-TW.md#本機模型)。開啟空白專案，切到 **Capture Bridge**。
+
+| 面板 | 操作 |
+| --- | --- |
+| 1. 擷取素材 | **來源 → 照片 → 資料夾**。若選**影片**，指定**檔案**後到「重建」設定**取樣幀率**。 |
+| 2. 重建 | **引擎 → LoopMap**，勾選**確認研究用途**。預覽時保留**重建強化 → 關閉**，要精修相機則選[**姿態精修**](docs/setup.zh-TW.md#姿態精修)。 |
+| 執行 | **影格上限**是總張數，預設 600。按**開始重建**，查看自動分批進度。 |
+| 3. 匯入 | 自動載入後檢查相機與點雲。若顯示**匯入資料集**，先開空白專案再按。 |
+| 4. 高斯潑濺 | 使用內建姿態精修時，先在 Studio 啟用 **Undistort**，再按**開始訓練**。 |
+
 ![Wietrznia 採石場的六條航線，從 LoopMap 相機位置、點雲到訓練完成的 3DGS 飛覽](docs/media/wietrznia.webp)
 
 **Wietrznia 採石場** · 48 張實拍空照，最遠兩個拍攝點相距約 309 公尺。[Tomasz Nycz，MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [實驗與耗時](docs/design.zh-TW.md#wietrznia)
@@ -25,12 +37,6 @@ RTX 5070 · LoopMap 17.8 秒 · 精修 11.5 秒 · 3DGS 訓練 127.8 秒
 | [自訂模型](docs/design.zh-TW.md) | 提供已校正的影像與 XYZRGB 點，或 COLMAP 資料夾。 |
 
 Capture Bridge 直接在本機執行官方模型。完整全景使用六個重疊視角，MAX2 原檔另可選 [SplatRig 避縫取景](docs/design.zh-TW.md#全景取景)。24 個視角以內使用 512 px 長邊，超過時改用 384 px。請分別申請 [LoopMap](https://huggingface.co/facebook/loopmap) 和 [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) 存取權。
-
-## 快速開始
-
-1. 執行 `python3 package_plugin.py`，從 `dist/` [安裝 ZIP](docs/setup.zh-TW.md#安裝)，再於 **Plugin Marketplace** 載入 **Capture Bridge**。
-2. [設定本機模型環境](docs/setup.zh-TW.md#本機模型)，選擇已取得授權的權重。開啟空白專案，選擇素材和引擎，可加選[重建強化](docs/setup.zh-TW.md#重建強化)。
-3. 按**開始重建**。Studio 會在來源旁儲存專案，自動載入場景並加入左側專案清單。檢查場景後再按**開始訓練**。
 
 ## 其他用法
 
