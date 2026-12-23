@@ -1,6 +1,6 @@
 [project]
 name = "lichtfeld_capture_bridge"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn photos and video into COLMAP training datasets with LoopMap, VGGT-Omega or Studio SLAM."
 license = "GPL-3.0-or-later"
 requires-python = ">=3.10"
