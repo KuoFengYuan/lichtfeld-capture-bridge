@@ -20,7 +20,7 @@ RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
 
 | Model | Capture Bridge inference |
 | --- | --- |
-| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | Four passes. Up to 48 photos, 16 full panoramas or 12 MAX2 seam-safe groups. |
+| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | Four passes per batch. Up to 600 ordered photos or video frames with automatic batching, 16 full panoramas, or 12 MAX2 seam-safe groups. |
 | [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | One pass with depth confidence. Up to 24 photos, 4 full panoramas or 3 MAX2 seam-safe groups. |
 | [Custom model](docs/design.md) | Supply calibrated views and XYZRGB points or a COLMAP folder. |
 

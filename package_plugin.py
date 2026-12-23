@@ -10,9 +10,10 @@ PREVIEW_URL = "https://raw.githubusercontent.com/KuoFengYuan/lichtfeld-capture-b
 FILES = (
     "pyproject.toml", "__init__.py", "bridge.py", "reconstruction.py", "workflow.py",
     "panels/__init__.py", "panels/main_panel.py", "panels/localization.py",
-    "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/geometry.py", "worker/enhance.py",
+    "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/batching.py", "worker/geometry.py",
+    "worker/enhance.py", "worker/native_refine.py",
     "models.py", "providers.py", "LICENSE", "package_plugin.py",
-    "tests/test_geometry.py", "tests/test_bridge.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
+    "tests/test_geometry.py", "tests/test_batching.py", "tests/test_bridge.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
     "README.md", "README.zh-TW.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.zh-TW.md",
     "docs/design.md", "docs/design.zh-TW.md", "docs/setup.md", "docs/setup.zh-TW.md",
 )

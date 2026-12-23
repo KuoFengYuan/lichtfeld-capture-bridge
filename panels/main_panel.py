@@ -130,12 +130,16 @@ class CapturePanel(lf.ui.Panel):
             ui.text_wrapped(tr("Views") + "  " + flow.views)
         if self.engine in ENGINES and self.mode < len(MODES):
             step = title
-            if title in ("LoopMap refinement", "VGGT-Omega inference"):
+            if title == "GPU":
+                step = STEPS[5]
+            elif title in ("LoopMap refinement", "VGGT-Omega inference", "LoopMap batch",
+                           "Aligning batches", "Retrying smaller batches"):
                 step = STEPS[6]
             elif title == "Saved images and depth maps":
                 step = STEPS[7]
             elif title in ("Preparing the pose prior", "Refining poses and triangulating points",
-                           "Checking feature support", "Loading RoMa v2", "RoMa matching", "RoMa extra points"):
+                           "Extracting features", "Selecting overlapping views", "Matching features",
+                           "Merging point clouds", "Checking feature support", "Loading RoMa v2", "RoMa matching", "RoMa extra points"):
                 step = STEPS[7]
             if step in STEPS:
                 number = STEPS.index(step) + 1
@@ -230,6 +234,8 @@ class CapturePanel(lf.ui.Panel):
                         layout = "lens" if lens else "cube"
                         if not lens:
                             ui.text_wrapped(tr("Six overlapping faces cover the sphere."))
+                    if self.engine == "loopmap" and layout == "perspective":
+                        ui.text_wrapped(tr("Batching · Automatic"))
                     cap = frame_limit(layout, 600, self.engine)
                     preference = (self.engine, layout)
                     _, limit = ui.slider_int(tr("Frame limit"), self.caps.get(preference, cap), 2, cap)

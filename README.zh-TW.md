@@ -20,7 +20,7 @@ RTX 5070 · LoopMap 17.8 秒 · 精修 11.5 秒 · 3DGS 訓練 127.8 秒
 
 | 模型 | Capture Bridge 推論方式 |
 | --- | --- |
-| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | 四輪精修。最多 48 張照片、16 張完整全景或 12 組 MAX2 避縫取景。 |
+| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | 每批推論四輪。一般照片與影片自動分批，最多 600 張依序拍攝的照片或影片影格。全景上限為 16 張完整全景或 12 組 MAX2 避縫取景。 |
 | [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | 單次推論，含深度信心值。最多 24 張照片、4 張完整全景或 3 組 MAX2 避縫取景。 |
 | [自訂模型](docs/design.zh-TW.md) | 提供已校正的影像與 XYZRGB 點，或 COLMAP 資料夾。 |
 

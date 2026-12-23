@@ -42,7 +42,21 @@ export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
 
 改用 `--model vggt-omega` 下載 Omega，省略參數可下載兩款。下載工具保留已有檔案，工具和外掛都依[官方檔案資訊](../worker/checkpoints.py)檢查大小與 SHA-256。權重和憑證不進 Git 或 ZIP。請從同一終端機啟動 Studio，或於**本機權重檔**直接選取。留空時使用 `CAPTURE_BRIDGE_WEIGHTS`，未設定則讀取已安裝外掛內的 `weights/`。
 
+### Windows 姿態精修
+
+在 Windows 使用**姿態精修**時，先把 CPU 版 COLMAP 4.x 加入 PATH。在 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 的原始碼目錄開啟 PowerShell，複製原版輔助程式與授權檔。
+
+```powershell
+$dest = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/prior-pose-refine'
+New-Item -ItemType Directory -Path $dest -Force
+Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
+```
+
+Windows 原生流程請留空 `CAPTURE_BRIDGE_REFINE` 環境變數。此流程直接呼叫輔助程式，無須安裝 PyCOLMAP 或 Bash。選擇**照片**或**影片**，再選**姿態精修**。輸出保留 OPENCV 鏡頭參數，訓練前請在 Studio 啟用 **Undistort**。配對數量、各階段計時和紀錄存放於 `refined/work/` 下的 `pairs.json`、`timing.json` 和各步驟記錄檔。
+
 ## 選擇範圍
+
+一般照片和影片使用 **LoopMap** 時，面板會顯示**分批 · 自動**。將**影格上限**設為要處理的總數，最多 600 張。影片另選**取樣幀率**。請依拍攝順序排列素材，讓相鄰畫面有足夠重疊。按**開始重建**後，面板與 `model.log` 會顯示 GPU、可用顯存、目前批次和對齊進度。推論期間若 CUDA 無法配置記憶體，程式會縮小批次並重新規劃。工作失敗時可重新開始，原本的輸出目錄會保留。
 
 以 MAX2 原檔為例，選擇**360° 影片 → LoopMap → 避開 MAX2 接縫**，勾選**確認研究用途**。將**起點（秒）**設為 1、**取樣幀率**設為 1、**影格上限**設為 12。預計涵蓋第 1 到第 12 秒，最多 96 個視角。移動快時可改成每秒 2 組來增加重疊。實際範圍取決於取樣率、影格數及剩餘片長。MAX2 指定較晚起點時可能需要先解碼前面的影格。長片可改起點分段執行，每次重建各有獨立座標系。
 

@@ -42,7 +42,21 @@ export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
 
 Use `--model vggt-omega` for Omega or omit the flag for both. The downloader preserves existing files. The downloader and bridge check size and SHA-256 against [official file metadata](../worker/checkpoints.py). Git and the ZIP exclude weights and credentials. Launch Studio from the same shell or choose the file under **Checkpoint**. A blank path uses `CAPTURE_BRIDGE_WEIGHTS`, falling back to `weights/` inside the installed plugin.
 
+### Windows pose refinement
+
+For **Pose refinement** on Windows, put CPU COLMAP 4.x on PATH. Copy the unmodified helper and license from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) into the model environment's data folder. From that checkout, run these commands in PowerShell.
+
+```powershell
+$dest = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/prior-pose-refine'
+New-Item -ItemType Directory -Path $dest -Force
+Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
+```
+
+Leave `CAPTURE_BRIDGE_REFINE` unset for the native Windows path. This path uses the helper directly and does not require PyCOLMAP or Bash. Select **Photos** or **Video**, then **Pose refinement**. Enable **Undistort** in Studio before training with the resulting OPENCV cameras. Inspect `refined/work/pairs.json`, `timing.json`, and the stage logs for diagnostics.
+
 ## Select a range
+
+For **Photos** or **Video** with **LoopMap**, keep **Batching · Automatic**. Set **Frame limit** to the total number of images you want, up to 600. For video, choose **Sample FPS**. Keep adjacent views in capture order and maintain visual overlap. Click **Reconstruct**. The worker reports the GPU, available memory, current batch, and alignment progress in the panel and in `model.log`. A CUDA allocation failure during inference triggers a new plan with smaller batches. If a job fails, start a fresh reconstruction. The previous job stays in its own directory.
 
 For example, choose **360 video → LoopMap → Avoid MAX2 seams** with the original MAX2 file. Confirm **Research use**. Set **Start (s)** to 1, **Sample FPS** to 1 and **Frame limit** to 12 for a requested span of 1–12 seconds. That produces up to 96 views. Use 2 fps for faster motion and more overlap. Frame count, sampling rate and remaining footage determine the actual span. For MAX2, reaching a later start time can require decoding earlier frames. Choose another starting time to process a different part of a long recording. Each job has its own coordinates.
 

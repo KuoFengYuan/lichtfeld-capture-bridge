@@ -132,10 +132,11 @@ class Inputs(unittest.TestCase):
             self.assertEqual(ds, job / "dataset")
 
     def test_projection_budgets_are_whole_captures(self):
-        for engine, caps in (("loopmap", (48, 16, 12)), ("omega", (24, 4, 3))):
+        for engine, caps in (("loopmap", (600, 16, 12)), ("omega", (24, 4, 3))):
             for layout, cap in zip(("perspective", "cube", "lens"), caps):
-                self.assertEqual(models.frame_limit(layout, 200, engine), cap)
+                self.assertEqual(models.frame_limit(layout, 700, engine), cap)
                 self.assertEqual(models.frame_limit(layout, 2, engine), 2)
+        self.assertEqual(models.frame_limit("perspective", 405, "loopmap"), 405)
         self.assertEqual(models.image_edge(24), 512)
         self.assertEqual(models.image_edge(96), 384)
 

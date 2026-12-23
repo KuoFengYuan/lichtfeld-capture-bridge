@@ -21,6 +21,12 @@ The Studio panel starts a cancellable job. The bridge verifies the local checkpo
 
 Perspective frames use EXIF orientation and a common centered crop on a 16-pixel grid. For each output pixel we unproject positive finite Z depth, accounting for COLMAP's half-pixel convention. Omega seeds exclude confidence below the 25th percentile. Deterministic stratified sampling limits the cloud to 160,000 colored seeds. [The shared exporter](../providers.py) publishes training PNGs, PINHOLE cameras in COLMAP text, untracked points, matching float TIFFs in `depths/` and `captures.json` together. Depth supervision is optional in Studio.
 
+### Automatic LoopMap batches
+
+[The planner](../worker/batching.py) checks free CUDA memory before loading the model. On Windows it also checks device-wide free memory when a single GPU is visible to NVIDIA SMI. The smaller reading sets the initial budget. At 384 px, the budget is 24, 48, 64, or 96 views. At 512 px, it is 12 or 24. A CUDA allocation failure during prediction reduces the budget to two thirds, down to eight views. A retry repeats inference for the entire plan.
+
+When a perspective sequence exceeds the budget, the worker samples one set of global anchors across the sequence. Consecutive local windows share at least a third of their views. The worker fits one similarity transform per window from corresponding depth samples and camera centers. It blends rotations and positions in overlaps and keeps each depth map with its own calibration and scale. The output contains each requested view once in input order. Alignment checks reject missing depth support and large discrepancies. Panorama rigs and VGGT-Omega retain their separate limits.
+
 ## Panoramas
 
 [Capture Bridge projection](../worker/geometry.py) uses the [SplatRig directions](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/src/splatrig/panorama.py) as a reference. A 104° six-face cube covers the sphere. MAX2 seam avoidance uses four 80° views per lens, skipping the ground and some side and overhead coverage. Both use twice-resolution ray sampling, horizontal wrap and area downsampling. Each source has one capture ID. Relative rotations are fixed. We require a majority of rig orientations within 30° of the medoid, average those rotations and use the median center. This is a single-center approximation even in seam avoidance mode. Lens labels are preserved. A physical lens separation cannot be inserted directly into unknown-scale poses.
@@ -70,6 +76,10 @@ demo["register"](lf)
 ```
 
 ## Optional pose refinement
+
+The native Windows adapter calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and CPU COLMAP. It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
+
+### External executable
 
 The **Pose refinement** option runs [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) with one OPENCV calibration and fresh SfM points. The alignment tolerance is 30% of the median nonzero step between successive cameras. The result retains relative scale. For a metric workflow, use the following external steps.
 

@@ -14,9 +14,11 @@ from PIL import Image
 from scipy.spatial.transform import Rotation
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from providers import write_predictions
+from worker import batching
 from worker.geometry import cameras, prepare, seeds
 
 
@@ -27,22 +29,57 @@ def report(message):
     print(f"[bridge] {time.monotonic() - START:.2f}s {message}", flush=True)
 
 
-def infer(engine, checkpoint, rgb):
+def available_memory(torch):
+    """On Windows, use the smaller of device-wide and process-visible free memory."""
+    free, total = torch.cuda.mem_get_info()
+    if sys.platform != "win32":
+        return free, total
+    import subprocess
+
+    try:
+        rows = subprocess.check_output(
+            ["nvidia-smi.exe", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+            stderr=subprocess.DEVNULL, text=True, timeout=3, creationflags=subprocess.CREATE_NO_WINDOW,
+        ).strip().splitlines()
+        if len(rows) == 1:
+            physical, capacity = [int(x) * 2**20 for x in rows[0].split(",")]
+            if 0 <= physical <= capacity and abs(capacity - total) < 256 * 2**20:
+                free = min(free, physical)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return free, total
+
+
+def _tensor(torch, images):
+    return torch.from_numpy(images).permute(0, 3, 1, 2).contiguous().float().div_(255)
+
+
+def infer(engine, checkpoint, rgb, *, batchable=False):
     report("Loading model on GPU")
     import torch
 
     if not torch.cuda.is_available():
         raise RuntimeError("Use a CUDA-enabled PyTorch installation and GPU.")
-    batch = torch.from_numpy(rgb).permute(0, 3, 1, 2).contiguous().float().div_(255)
     with torch.inference_mode():
         if engine == "loopmap":
             from loopmap import LoopMapper
 
+            if batchable:
+                free, total = available_memory(torch)
+                budget = batching.budget_for(free, max(rgb.shape[1:3]))
+                report(f"GPU · {torch.cuda.get_device_name()} · {free / 2**30:.1f} / {total / 2**30:.1f} GiB free")
             mapper = LoopMapper.from_checkpoint(checkpoint, device="cuda")
+
+            def predict(ids):
+                output = mapper.loop(_tensor(torch, rgb[ids]), adaptive_stopping=False, max_steps=4).stop_result
+                return (output.camera_to_world.float().cpu().numpy(), output.intrinsics.float().cpu().numpy(),
+                        output.depth.float().cpu().numpy(), None)
+
+            if batchable:
+                return batching.run(len(rgb), budget, predict, report,
+                                    torch.cuda.OutOfMemoryError, torch.cuda.empty_cache)
             report("LoopMap refinement · 4 passes")
-            output = mapper.loop(batch, adaptive_stopping=False, max_steps=4).stop_result
-            return (output.camera_to_world.cpu().numpy(), output.intrinsics.cpu().numpy(),
-                    output.depth.cpu().numpy(), None)
+            return predict(slice(None))
         if engine == "omega":
             from vggt_omega.models import VGGTOmega
             from vggt_omega.utils.pose_enc import encoding_to_camera
@@ -52,6 +89,7 @@ def infer(engine, checkpoint, rgb):
             network.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
             network.eval().cuda()
             report("VGGT-Omega inference")
+            batch = _tensor(torch, rgb)
             output = network(batch.cuda())
             w2c, k = encoding_to_camera(output["pose_enc"], batch.shape[-2:])
             c2w = closed_form_inverse_se3(w2c[0].cpu().numpy())
@@ -101,7 +139,7 @@ def main(request):
     spec = json.loads(request.read_text(encoding="utf-8"))
     report("Preparing model images")
     rgb, rig = prepare(spec["images"], spec["layout"], spec["edge"], report)
-    result = infer(spec["engine"], spec["checkpoint"], rgb)
+    result = infer(spec["engine"], spec["checkpoint"], rgb, batchable=spec["layout"] == "perspective")
     report("Exporting COLMAP dataset")
     export(request.parent, spec["engine"], rgb, rig, result)
     report(f"Saved images and depth maps · {len(rgb)}")
