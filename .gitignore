@@ -18,6 +18,9 @@
 *.tif
 *.tiff
 *.webp
+!/docs/media/indoor-405.webp
+!/docs/media/panel-video.png
+!/docs/media/panel-video.zh-TW.png
 *.bmp
 *.ply
 *.glb

@@ -10,10 +10,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from package_plugin import FILES, GUIDES, PREVIEW, PREVIEW_URL, build
-
-# Only reviewed media with a known digest may appear in Git.
-PREVIEW_SHA256 = "43007b4319b09a489926faf733fb9f2b2e52ac262c980156bc87630797eaadc5"
+from package_plugin import FILES, GUIDES, PREVIEWS, PREVIEW_ROOT, build
 
 PRIVATE = {"test-data", "runs", "weights", "sparse", "local"}
 
@@ -22,7 +19,8 @@ def check_index():
     if not (ROOT / ".git").exists():
         return
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8")
-    reviewed = {PREVIEW: PREVIEW_SHA256, **GUIDES}
+    # Only reviewed media with a known digest may appear in Git.
+    reviewed = {**PREVIEWS, **GUIDES}
     if not reviewed.keys() <= set(tracked.split("\0")):
         raise ValueError("A README image is missing from Git.")
     media = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".mov", ".mp4",
@@ -55,7 +53,7 @@ def links(page, counterpart):
         local = (page.parent / target.split("#")[0]).resolve()
         if not local.is_relative_to(ROOT) or not local.is_file():
             raise ValueError(f"Broken link in {page.name}: {target}")
-        if page.name.startswith("AGENTS") or (page.name.startswith("README") and target == PREVIEW):
+        if page.name.startswith("AGENTS") or (page.name.startswith("README") and target in PREVIEWS):
             continue
         if local.relative_to(ROOT).as_posix() not in FILES:
             raise ValueError(f"Missing archive target: {target}")
@@ -73,8 +71,9 @@ def main():
     with ZipFile(build()) as archive:
         for name in ("README.md", "README.zh-TW.md"):
             page = archive.read("lichtfeld_capture_bridge/" + name).decode("utf-8")
-            if f"]({PREVIEW_URL})" not in page or f"]({PREVIEW})" in page:
-                raise ValueError(f"Missing online preview in packaged {name}")
+            for path in PREVIEWS:
+                if f"]({PREVIEW_ROOT}{path})" not in page or f"]({path})" in page:
+                    raise ValueError(f"Missing online preview {path} in packaged {name}")
         for name, digest in GUIDES.items():
             if sha256(archive.read("lichtfeld_capture_bridge/" + name)).hexdigest() != digest:
                 raise ValueError(f"Unexpected panel guide: {name}")

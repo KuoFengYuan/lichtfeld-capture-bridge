@@ -16,7 +16,7 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 
 ## 宿主程式與選用的背景程序
 
-- 操作圖解取自 Windows 上的 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda)（GPL-3.0-or-later）與 Capture Bridge。使用合成素材展示介面，擷取控制項並加上步驟與標示。
+- 操作圖解取自 Windows 上的 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda)（GPL-3.0-or-later）與 Capture Bridge。截圖以示例路徑展示照片與影片設定。
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE) 採用 GPL-3.0-or-later，另有 [NVIDIA GPU 函式庫例外](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE-EXCEPTION.txt)。該例外依宿主程式的條款適用，重新散布前請查閱原文。
 - 宿主程式將 [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/anycalib/MODEL_CARD.md)、[DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/da3/MODEL_CARD.md) 的程式與權重標示為 Apache-2.0。Studio SLAM 路徑關閉稠密深度，另行啟動的 Capture 影片追蹤則使用 Studio 自身設定。
 - 原始碼內的下載工具使用 [Hugging Face Hub](https://github.com/huggingface/huggingface_hub)（[Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)）。[權重版本](worker/checkpoints.py)依官方檔案的大小與 SHA-256 驗證。ZIP 不含下載工具。
@@ -57,6 +57,12 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 
 - [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). 輔助程式維持原版並獨立安裝。Linux 與 Windows 共用的 `worker/native_refine.py` 依照上游快速流程，改用 CPU 版 COLMAP、選擇性增加配對，並保留原始鏡頭畸變。
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). 背景程序改從本機載入模型並在三角化前篩選配對。編碼器另有授權條款。
+
+## 室內掃描
+
+專案擁有者提供了 405 張私人實拍照片供本次實驗使用。README 展示渲染片段。原始照片、相機檔案及訓練後的場景保留在本機。重建結果適用上方的 LoopMap 研究用途條款。
+
+[Capture Bridge](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/75aba0bc3d945e172098a58a5bdb08825a8bcc24) 與前述姿態精修工具產生相機姿態和幾何資料。[LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda) 負責訓練及渲染。兩個專案都使用 GPL-3.0-or-later。動畫以剖面方式呈現點雲，選取部分相機繪出視錐，另行設計虛擬運鏡，並以 FFmpeg 編碼。
 
 ## Wietrznia
 

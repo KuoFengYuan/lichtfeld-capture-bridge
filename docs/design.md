@@ -113,7 +113,39 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 | Phone photos, single perspective sequence | 24 LoopMap and 12 Omega views, each trained for 500 headless steps. |
 | Native Studio SLAM and custom providers | Earlier checks covered phone photos, derived videos, stitched panoramas, MAX2 and a synthetic wall provider. |
 
-The tests establish handoff and training, with no survey ground truth. Long recordings still require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+The tests establish handoff and training, with no survey ground truth. Long 360° recordings may require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+
+## Indoor scan
+
+[Capture Bridge 75aba0b](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/75aba0bc3d945e172098a58a5bdb08825a8bcc24) processed 405 real photos of one room in capture order. We timed one reconstruction with an empty batch cache and one training run on all 405 views.
+
+**Training hardware** · NVIDIA GeForce RTX 5070 Ti with 16 GB of VRAM, Intel Core i7-14700F, and 96 GB of RAM.
+
+| Stage | Result | Time |
+| --- | --- | ---: |
+| LoopMap | 384 × 288 pixels, 405 cameras, 159,975 initial points | 166.4 s |
+| 3DGS training | MRNF, 15,000 steps, 1,400,000 Gaussians | 137.5 s |
+
+LoopMap ran one anchor batch and six overlapping windows of 96 views each. The worker wrote each photo once. Reconstruction time includes weight verification, image preparation, inference, alignment, and COLMAP export.
+
+The CPU refinement step matched 3,759 image pairs and ran three rounds of triangulation and bundle adjustment. It kept all 405 cameras. The merged cloud contains 82,454 SfM points and the 159,975 original LoopMap points. Studio trained on all views with **Undistort** enabled and seed 42. The training time comes from Studio's completion log. The table excludes CPU refinement, video rendering, and encoding.
+
+The [16-second replay](../THIRD_PARTY_NOTICES.md#indoor-scan) traces the camera positions, shows the merged 242,429-point cloud, and follows a virtual camera through the trained scene. The replay keeps computer screens out of view and avoids close-ups of personal items. The dataset has no verified metric scale.
+
+### PSNR on the indoor scan
+
+Peak signal-to-noise ratio (PSNR) measures how closely the rendered pixels match the reference photo. Higher values in decibels mean less pixel error under the same evaluation settings. PSNR does not measure camera position error or physical scale.
+
+| Run | 3DGS training views | Scored views | Mean PSNR |
+| --- | ---: | ---: | ---: |
+| Separate validation run | 354 | 51 held out from 3DGS training | **32.26 dB** |
+| Model shown in the animation | 405 | All 405 training views | 33.36 dB |
+
+Both runs used the same refined cameras and initial point cloud, which came from all 405 photos. Only the 3DGS training split changed. For validation, Studio sorted the filenames, held out the first image and every eighth image after it, and trained on the remaining 354 views. This tests how the splats render views withheld from training. The earlier pose and point estimates still had access to those photos.
+
+The input photos were 1920 × 1440. Studio trained on the refined 1536 × 1152 dataset with MRNF, 15,000 steps, a 1.4 million Gaussian cap, seed 42, and **Undistort** enabled. Studio mapped each render back to the original lens projection and scored valid pixels at 1536 × 1152. On average, 98.74% of each image was valid. The table averages the per-image scores in dB. Both evaluations used `--eval-space distorted` and `--no-calibration-correction`. The validation run used `--eval --test-every 8`. The animation model was evaluated after training with `eval --eval-all`.
+
+The 137.5 s training time belongs to the 405-view run. It excludes both PSNR evaluations and the separate validation run.
 
 ## Wietrznia
 
