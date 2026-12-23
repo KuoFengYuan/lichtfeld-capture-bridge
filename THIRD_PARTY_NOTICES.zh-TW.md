@@ -4,6 +4,12 @@
 
 Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相機名稱僅供說明相容性，並無贊助或背書關係。外掛原始碼採用 [GPL-3.0-or-later](LICENSE)，允許商業使用程式碼。此授權不涵蓋外部模型、拍攝素材或商標。
 
+## 非商業研究與實驗用途免責聲明
+
+本專案供非商業研究與實驗使用。這是專案的預期用途，程式碼的使用及散布權利仍依 [GPL](LICENSE) 辦理。在法律允許的範圍內，外掛依現況提供，不保證重建精度、完整性或適合特定用途。保固與責任限制詳見 GPL 第 15、16 節。
+
+相機軌跡可能漂移，深度與點雲也可能只有相對尺度。請保留原始素材，並使用獨立量測資料驗證結果。請勿單憑本外掛的輸出做工程測量或安全決策。
+
 ## 發布內容
 
 安裝包包含外掛原始碼、設定、文件與授權。未隨附 Studio 執行檔、其他外掛原始碼、外部模型程式、權重、FFmpeg 執行檔、相機 SDK、原始素材或訓練場景。再散布時請保留本聲明、GPL 全文及相關署名，標明修改，並遵守 GPL 對提供對應原始碼的要求。
@@ -23,10 +29,20 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 | Meta VGGT-Omega | [程式授權](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/LICENSE) | [權重條款](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/LICENSE.txt) | FAIR 非商業研究授權 v1 及可接受使用政策 |
 | Meta LoopMap | [程式授權](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE) | [權重條款](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/LICENSE) | FAIR 非商業研究授權 v1 及可接受使用政策 |
 | DINOv3 | [DINOv3 授權](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) | [FeedForward 所附條款](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/LICENSES/DINOv3-License.txt) | 適用時須遵守獨立的編碼器條款及署名規定 |
+| Solv3R（僅用於外部實驗） | [Apache-2.0](https://github.com/ubc-vision/solv3r/blob/c3851d30fa5c8574352d6b2e1144b5b25143640d/LICENSE) | [NVIDIA 授權第 3.3 節](https://github.com/ubc-vision/solv3r/blob/c3851d30fa5c8574352d6b2e1144b5b25143640d/LICENSES/NVIDIA-LICENSE.txt) | 權重及其衍生物限非商業研究與評估。外掛未內建此模型。 |
 
-取得權重前請閱讀當下的存取協議，受限檔案可能需要核准。以上連結依上游版本鎖定。本版未下載受限權重或獨立驗證權重檔案。LoopMap 模型已整合 VGGT-Omega 功能。
+### LoopMap 與 VGGT-Omega 的使用範圍
 
-依 FAIR 第 1.b 節，研究素材及其輸出或成果僅限條款定義的非商業研究用途，包含相機估計值、深度及點雲。請隨匯出的資料集保留聲明與來源。分享訓練後的場景或轉換的 COLMAP 資料夾前，須另行確認權利。發表研究時應註明所用素材。散布涵蓋的素材或衍生物時須附協議並遵循散布條款。遵守可接受使用政策及適用法律，超出授權的用途須另外取得許可。
+請按所選模型分別申請存取權，並閱讀當下的授權協議。取得下載權限後仍須遵守 [FAIR 授權及可接受使用政策](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/LICENSES/FAIR-Noncommercial-Research-License-v1.txt)。本版依 FeedForward 鎖定的版本列出權重條款，未下載或獨立驗證受限權重。
+
+| 情境 | 適用條款與實務注意事項 |
+| --- | --- |
+| 研究實驗 | 依 FAIR 定義及第 1.b.i 節，僅限非商業研究。可在符合條款的研究中比較相機姿態、深度與 3DGS 重建品質。 |
+| COLMAP 與 3DGS | 相機估計、深度或點雲等模型輸出也受用途限制。轉換格式、精修姿態或用這些結果訓練 3DGS，都不會授予商用權。建議記錄模型名稱、版本及授權來源。 |
+| 產品與付費服務 | 依此授權不得將模型或其輸出用於商業產品、付費重建服務或客戶商業交付。此類用途須另取得相應權利。 |
+| 發表與再散布 | 發表研究成果時須註明所用研究素材。散布受涵蓋的研究素材或其衍生物時，須沿用該協議並附上副本（第 1.b.ii–iii 節）。分享資料集或場景前，另行檢查素材與輸出的權利。 |
+
+自訂模型請分別核對程式碼、權重與輸出條款。以上為使用摘要，實際權利與義務以各項原始授權條款為準。
 
 ## 影音工具和資料
 
