@@ -18,7 +18,8 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from providers import write_predictions
-from worker import batching
+from worker import batching, sequence
+from worker.checkpoints import MODELS
 from worker.geometry import cameras, prepare, seeds
 
 
@@ -54,20 +55,21 @@ def _tensor(torch, images):
     return torch.from_numpy(images).permute(0, 3, 1, 2).contiguous().float().div_(255)
 
 
-def infer(engine, checkpoint, rgb, *, batchable=False):
+def infer(engine, checkpoint, rgb, *, batchable=False, job=None):
     report("Loading model on GPU")
     import torch
 
     if not torch.cuda.is_available():
         raise RuntimeError("Use a CUDA-enabled PyTorch installation and GPU.")
     with torch.inference_mode():
+        if batchable:
+            free, total = available_memory(torch)
+            budget = batching.budget_for(free, max(rgb.shape[1:3]), engine=engine)
+            report(f"GPU · {torch.cuda.get_device_name()} · {free / 2**30:.1f} / {total / 2**30:.1f} GiB free")
+
         if engine == "loopmap":
             from loopmap import LoopMapper
 
-            if batchable:
-                free, total = available_memory(torch)
-                budget = batching.budget_for(free, max(rgb.shape[1:3]))
-                report(f"GPU · {torch.cuda.get_device_name()} · {free / 2**30:.1f} / {total / 2**30:.1f} GiB free")
             mapper = LoopMapper.from_checkpoint(checkpoint, device="cuda")
 
             def predict(ids):
@@ -75,12 +77,7 @@ def infer(engine, checkpoint, rgb, *, batchable=False):
                 return (output.camera_to_world.float().cpu().numpy(), output.intrinsics.float().cpu().numpy(),
                         output.depth.float().cpu().numpy(), None)
 
-            if batchable:
-                return batching.run(len(rgb), budget, predict, report,
-                                    torch.cuda.OutOfMemoryError, torch.cuda.empty_cache)
-            report("LoopMap refinement · 4 passes")
-            return predict(slice(None))
-        if engine == "omega":
+        elif engine == "omega":
             from vggt_omega.models import VGGTOmega
             from vggt_omega.utils.pose_enc import encoding_to_camera
             from vggt_omega.utils.geometry import closed_form_inverse_se3
@@ -88,14 +85,31 @@ def infer(engine, checkpoint, rgb, *, batchable=False):
             network = VGGTOmega()
             network.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
             network.eval().cuda()
-            report("VGGT-Omega inference")
-            batch = _tensor(torch, rgb)
-            output = network(batch.cuda())
-            w2c, k = encoding_to_camera(output["pose_enc"], batch.shape[-2:])
-            c2w = closed_form_inverse_se3(w2c[0].cpu().numpy())
-            return (c2w, k[0].cpu().numpy(), output["depth"][0, ..., 0].cpu().numpy(),
-                    output["depth_conf"][0].cpu().numpy())
-    raise ValueError("Unknown engine.")
+
+            def predict(ids):
+                batch = _tensor(torch, rgb[ids])
+                output = network(batch.cuda())
+                w2c, k = encoding_to_camera(output["pose_enc"], batch.shape[-2:])
+                c2w = closed_form_inverse_se3(w2c[0].cpu().numpy())
+                return (c2w, k[0].cpu().numpy(), output["depth"][0, ..., 0].cpu().numpy(),
+                        output["depth_conf"][0].cpu().numpy())
+        else:
+            raise ValueError("Unknown engine.")
+
+        if batchable:
+            def prepare_batches(network_predict):
+                report("Checking image overlap")
+                digests, quality = sequence.describe(rgb)
+                revision = MODELS["vggt-omega" if engine == "omega" else "loopmap"][-1]
+                cached = sequence.cached_predict(
+                    network_predict, rgb, digests, engine, revision, job.parent, report)
+                return cached, quality
+
+            return batching.run(len(rgb), budget, predict, report,
+                                torch.cuda.OutOfMemoryError, torch.cuda.empty_cache, engine=engine,
+                                scratch=job, prepare_batches=prepare_batches if job is not None else None)
+        report("VGGT-Omega inference" if engine == "omega" else "LoopMap refinement · 4 passes")
+        return predict(slice(None))
 
 
 def export(job, engine, rgb, rig, prediction):
@@ -138,8 +152,10 @@ def main(request):
     os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     spec = json.loads(request.read_text(encoding="utf-8"))
     report("Preparing model images")
-    rgb, rig = prepare(spec["images"], spec["layout"], spec["edge"], report)
-    result = infer(spec["engine"], spec["checkpoint"], rgb, batchable=spec["layout"] == "perspective")
+    perspective = spec["layout"] == "perspective"
+    scratch = request.parent if perspective and len(spec["images"]) > 96 else None
+    rgb, rig = prepare(spec["images"], spec["layout"], spec["edge"], report, scratch=scratch)
+    result = infer(spec["engine"], spec["checkpoint"], rgb, batchable=perspective, job=request.parent)
     report("Exporting COLMAP dataset")
     export(request.parent, spec["engine"], rgb, rig, result)
     report(f"Saved images and depth maps · {len(rgb)}")

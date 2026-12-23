@@ -170,9 +170,16 @@ Capture Bridge runs these [COLMAP commands](https://colmap.github.io/cli.html) a
 
 ## Select a range
 
-- **Photos or Video** · Keep overlapping views in capture order. LoopMap sizes batches to fit VRAM and retries with smaller batches on a CUDA allocation failure.
+- **Photos** · Number files in capture order. The default **All** uses all supported files directly in the selected folder. Consecutive views need visible overlap.
+- **Video** · Choose **Start (s)** and **Sample FPS**. **All** samples through the end of the file at the requested rate or the source rate, whichever is lower. For example, 10 minutes at 2 fps from the beginning gives about 1,200 samples.
+- **Short runs** · For either local model, open **Advanced → Frame Limit → Custom** and enter **Max frames**. Values of 2 and above are accepted. This keeps the first N eligible views. Choose **All** again for the full sequence. The panel remembers separate choices for each model and input type.
+- **GPU memory** · Both models adjust batch size automatically. If an inference batch runs out of VRAM the worker retries with smaller batches. The model and the smallest batch must still fit.
 - **MAX2** · Select **360 video → LoopMap → Avoid MAX2 seams**. Start at 1 s with 1 fps and a limit of 12 groups for up to 96 views.
 - **During reconstruction** · Watch the batch, stage and elapsed time. Click **Cancel reconstruction** to stop. See `model.log` for details.
+
+For long sequences, choose a workspace with enough free space for sampled frames, temporary arrays, cached predictions and final images and depth maps. Processing time and disk use grow with the sequence. A low sampling rate or abrupt cuts can leave too little overlap to align the sections.
+
+To reuse completed batches after a cancellation, run reconstruction again in the **same workspace** with the same model and inputs. The worker can reuse matching predictions in `.capture-bridge-cache/`. It still prepares inputs, loads the model and repeats alignment and export. Different batch boundaries can require new predictions. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
 
 ## Inputs
 

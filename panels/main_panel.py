@@ -132,8 +132,9 @@ class CapturePanel(lf.ui.Panel):
             step = title
             if title == "GPU":
                 step = STEPS[5]
-            elif title in ("LoopMap refinement", "VGGT-Omega inference", "LoopMap batch",
-                           "Aligning batches", "Retrying smaller batches"):
+            elif title in ("LoopMap refinement", "VGGT-Omega inference", "LoopMap batch", "VGGT-Omega batch",
+                           "Aligning batches", "Retrying smaller batches", "Processing section",
+                           "Reusing batch", "Retrying alignment", "Checking image overlap"):
                 step = STEPS[6]
             elif title == "Saved images and depth maps":
                 step = STEPS[7]
@@ -152,6 +153,24 @@ class CapturePanel(lf.ui.Panel):
                 self.fps, self.limit, self.start, self.model_fps,
                 self.avoid_seams, self.confirmed.get(self.engine, False),
                 self.checkpoints.get(self.engine, ""), self.caps.copy())
+
+    def perspective_limit(self, ui, mode, tr):
+        key = (self.engine, mode)
+        limit = self.caps.get(key)
+        if ui.collapsing_header(tr("Advanced")):
+            _, selected = ui.combo(tr("Frame Limit"), int(limit is not None), [tr("All"), tr("Custom")])
+            if selected:
+                _, value = ui.input_int(tr("Max frames"), limit if limit is not None else 100)
+                limit = self.caps[key] = max(2, value)
+            else:
+                self.caps.pop(key, None)
+                limit = None
+        if limit is None:
+            ui.text_wrapped(tr("All photos") if mode == "photos" else tr("All sampled frames"))
+        else:
+            ui.text_wrapped(tr("First {n} frames").format(n=limit))
+        ui.text_wrapped(tr("Batching · Automatic"))
+        return limit
 
     def controls(self, ui, flow, tr):
         if flow.state == "working":
@@ -234,18 +253,19 @@ class CapturePanel(lf.ui.Panel):
                         layout = "lens" if lens else "cube"
                         if not lens:
                             ui.text_wrapped(tr("Six overlapping faces cover the sphere."))
-                    if self.engine == "loopmap" and layout == "perspective":
-                        ui.text_wrapped(tr("Batching · Automatic"))
-                    cap = frame_limit(layout, 600, self.engine)
-                    preference = (self.engine, layout)
-                    _, limit = ui.slider_int(tr("Frame limit"), self.caps.get(preference, cap), 2, cap)
-                    if limit != cap:
-                        self.caps[preference] = limit
+                    if layout == "perspective":
+                        limit = self.perspective_limit(ui, mode, tr)
                     else:
-                        self.caps.pop(preference, None)
-                    count = limit * VIEWS[layout]
-                    ui.text_wrapped(tr("Up to {n} views · {size} px").format(n=count, size=image_edge(count)))
-                    if mode in ("video", "spherical"):
+                        cap = frame_limit(layout, None, self.engine)
+                        preference = (self.engine, layout)
+                        _, limit = ui.slider_int(tr("Frame limit"), self.caps.get(preference, cap), 2, cap)
+                        if limit != cap:
+                            self.caps[preference] = limit
+                        else:
+                            self.caps.pop(preference, None)
+                        count = limit * VIEWS[layout]
+                        ui.text_wrapped(tr("Up to {n} views · {size} px").format(n=count, size=image_edge(count)))
+                    if mode in ("video", "spherical") and limit is not None:
                         end = start + (limit - 1) / fps
                         ui.text_wrapped(tr("Requested span {start}–{end:.1f} s").format(start=start, end=end))
                 elif use_model or max2:

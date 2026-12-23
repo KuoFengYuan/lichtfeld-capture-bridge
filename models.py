@@ -15,10 +15,11 @@ VIEWS = {"perspective": 1, "cube": 6, "lens": 8}
 
 
 def frame_limit(layout, requested, engine):
-    budget = 24
-    if engine == "loopmap":
-        budget = 600 if layout == "perspective" else 96
-    return min(requested, budget // VIEWS[layout])
+    """None selects the whole perspective sequence. Preserve complete panorama rigs."""
+    if layout == "perspective" and engine in ENGINES:
+        return requested
+    maximum = (96 if engine == "loopmap" else 24) // VIEWS[layout]
+    return maximum if requested is None else min(requested, maximum)
 
 
 def image_edge(view_count):
@@ -46,7 +47,7 @@ def runtime(engine, checkpoint, acknowledged, cancel):
 
 
 def prepare_inputs(mode, source, job, fps, cap, cancel, start):
-    if cap < 2:
+    if cap is not None and (not isinstance(cap, int) or cap < 2):
         raise ValueError("Allow at least two source frames for reconstruction.")
     if mode in ("photos", "panorama"):
         files = [p for p in source.iterdir() if p.is_file() and p.suffix.lower() in bridge.PHOTOS]
@@ -54,7 +55,7 @@ def prepare_inputs(mode, source, job, fps, cap, cancel, start):
         return [str(p) for p in files[:cap]]
     out = job / "sample"
     bridge.sample(mode, source, out, fps, cap, cancel, record_indices=True, start=start)
-    return [str(p) for p in sorted((out / "frames").glob("*.jpg"))]
+    return [str(p) for p in sorted((out / "frames").glob("*.jpg"), key=lambda p: int(p.stem))]
 
 
 def _native_helper():

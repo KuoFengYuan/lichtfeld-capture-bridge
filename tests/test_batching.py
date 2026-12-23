@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline checks for the perspective LoopMap worker."""
+"""Offline checks for perspective model batching."""
 
+from pathlib import Path
+import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 try:
     import cv2
@@ -12,7 +14,7 @@ try:
 except ModuleNotFoundError:
     np = None
 else:
-    from worker import batching
+    from worker import batching, sequence
 
 
 def scene(ids):
@@ -29,7 +31,7 @@ def scene(ids):
 @unittest.skipIf(np is None, "Requires the isolated model environment")
 class Batching(unittest.TestCase):
     def test_full_coverage_and_order(self):
-        for count, budget in [(405, 96), (600, 8), (128, 64), (98, 96), (25, 24), (4, 2)]:
+        for count, budget in [(405, 96), (600, 8), (5000, 24), (128, 64), (98, 96), (25, 24), (4, 2)]:
             anchor, *windows = batching.plan(count, budget)
             self.assertEqual((anchor[0], anchor[-1]), (0, count - 1))
             for chunk in [anchor, *windows]:
@@ -40,6 +42,101 @@ class Batching(unittest.TestCase):
                 self.assertTrue(len(np.intersect1d(prev, cur)) >= budget // 3)
         self.assertEqual(len(batching.plan(405, 96)), 7)
         self.assertEqual(len(batching.plan(24, 24)), 1)
+
+    def test_hierarchy_preserves_all_views_and_depth_on_disk(self):
+        count = 701
+        ids = np.arange(count)
+        reference = scene(ids)
+        quality = np.ones(count)
+        quality[10] = 9.
+        calls = []
+
+        def predict(indices):
+            calls.append(len(indices))
+            poses, k, depth, _ = scene(indices)
+            return poses, k, depth, depth * 2
+
+        with tempfile.TemporaryDirectory() as tmp:
+            progress = Mock()
+            poses, k, depth, confidence = batching.run(
+                count, 24, predict, progress, MemoryError, Mock(),
+                engine="omega", scratch=Path(tmp), quality=quality)
+            self.assertTrue(any(c.args[0].startswith("Processing section") for c in progress.call_args_list))
+            self.assertLessEqual(max(calls), 24)
+            self.assertIsInstance(depth, np.memmap)
+            self.assertIsInstance(confidence, np.memmap)
+            for value, target in zip((poses, k, depth), reference[:3]):
+                np.testing.assert_allclose(value, target, atol=2e-5)
+            np.testing.assert_allclose(confidence, reference[2] * 2)
+            del depth, confidence
+
+    def test_anchor_quality_and_bounded_alignment_retry(self):
+        quality = np.ones(100)
+        quality[10] = 10
+        anchor = batching.plan(100, 12, quality=quality)[0]
+        self.assertEqual((anchor[0], anchor[1], anchor[-1]), (0, 10, 99))
+        progress = Mock()
+        with patch.object(batching, "_merge", side_effect=batching.AlignmentError("no overlap")) as merge:
+            with self.assertRaises(batching.AlignmentError):
+                batching.run(100, 12, scene, progress, MemoryError, Mock(), quality=quality)
+        self.assertEqual(merge.call_count, 2)
+        self.assertGreater(len(merge.call_args_list[1].args[0]), len(merge.call_args_list[0].args[0]))
+        progress.assert_any_call("Retrying alignment")
+
+    def test_batch_cache_requires_same_content_order_model_and_revision(self):
+        rgb = np.arange(4 * 16 * 24 * 3, dtype=np.uint16).reshape(4, 16, 24, 3)
+        rgb = (rgb // 100).astype(np.uint8)
+        ids = np.arange(len(rgb))
+        progress = Mock()
+
+        def predict(indices):
+            poses, k, depth, _ = scene(indices)
+            return poses, k, depth, depth * 2
+
+        network = Mock(side_effect=predict)
+        with tempfile.TemporaryDirectory() as tmp:
+            def run(indices, engine="omega", revision="one"):
+                digests, _ = sequence.describe(rgb)
+                return sequence.cached_predict(network, rgb, digests, engine, revision, tmp, progress)(indices)
+
+            first = run(ids)
+            second = run(ids)
+            self.assertEqual(network.call_count, 1)
+            np.testing.assert_array_equal(first[3], second[3])
+            progress.assert_called_once_with("Reusing batch · 4 views")
+            folder = Path(tmp) / ".capture-bridge-cache"
+            next(folder.glob("*.npz")).write_bytes(b"interrupted")
+            run(ids)
+            run(ids[::-1])
+            run(ids, revision="two")
+            run(ids, engine="loopmap")
+            rgb[0, 0, 0, 0] += 1
+            run(ids)
+            self.assertEqual(network.call_count, 6)
+            self.assertFalse(list(folder.glob("*.partial")))
+
+    def test_prepare_cache_on_first_split_even_after_single_pass_oom(self):
+        def predict(ids):
+            if len(ids) > 10:
+                raise MemoryError("allocation")
+            return scene(ids)
+
+        prepare = Mock(return_value=(predict, np.ones(21)))
+        output = batching.run(21, 24, predict, Mock(), MemoryError, Mock(), prepare_batches=prepare)
+        prepare.assert_called_once_with(predict)
+        np.testing.assert_allclose(output[0], scene(np.arange(21))[0], atol=2e-5)
+
+    def test_invalid_cameras_never_become_cache_entries(self):
+        rgb = np.zeros((3, 16, 24, 3), dtype=np.uint8)
+        poses, k, depth, _ = scene(np.arange(3))
+        k[1, 0, 0] = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            predict = sequence.cached_predict(
+                Mock(return_value=(poses, k, depth, None)), rgb, sequence.describe(rgb)[0],
+                "loopmap", "one", tmp, Mock())
+            with self.assertRaises(ValueError):
+                predict(np.arange(3))
+            self.assertFalse(list((Path(tmp) / ".capture-bridge-cache").iterdir()))
 
     def test_budget_and_single_batch(self):
         for gib, edge, expected in [(14, 384, 96), (8, 384, 64), (6, 384, 48),
@@ -77,6 +174,56 @@ class Batching(unittest.TestCase):
             np.testing.assert_allclose(value, target, atol=2e-5)
         self.assertIsNone(result[3])
         progress.assert_any_call("Retrying smaller batches · 16 views")
+
+    def test_omega_budget_and_single_pass(self):
+        for gib, edge, expected in [(11, 384, 96), (9, 384, 48), (8, 384, 24),
+                                    (7, 384, 12), (9, 512, 24), (8, 512, 12)]:
+            self.assertEqual(batching.budget_for(gib * 2**30, edge, engine="omega"), expected)
+        poses, k, depth, _ = scene(np.arange(12))
+        result = (poses, k, depth, depth * 3)
+        predict, progress = Mock(return_value=result), Mock()
+        output = batching.run(12, 24, predict, progress, MemoryError, Mock(), engine="omega")
+        self.assertIs(output, result)
+        predict.assert_called_once()
+        progress.assert_called_once_with("VGGT-Omega inference")
+
+    def test_omega_retries_and_keeps_confidence_with_its_depth(self):
+        count = 45
+        attempts = []
+        progress, clear = Mock(), Mock()
+
+        def predict(ids):
+            attempts.append(len(ids))
+            if len(attempts) == 2:
+                raise MemoryError("allocation")
+            poses, k, depth, _ = scene(ids)
+            # Distinguish repeated views without changing the geometry significantly.
+            marker = np.float32(len(attempts) / 10000)
+            k[:, 1, 1] += marker
+            confidence = np.broadcast_to(ids[:, None, None] + len(attempts) * 100, depth.shape).copy()
+            return poses, k, depth, confidence
+
+        poses, k, depth, confidence = batching.run(
+            count, 24, predict, progress, MemoryError, clear, engine="omega")
+        self.assertEqual(attempts[:2], [24, 24])
+        self.assertEqual(attempts[2:], [16] * len(batching.plan(count, 16)))
+        clear.assert_called_once_with()
+        progress.assert_any_call("Retrying smaller batches · 16 views")
+        progress.assert_any_call("VGGT-Omega batch · 1 / 5 · 16 views")
+        self.assertEqual(confidence.shape, depth.shape)
+        self.assertEqual(len(poses), count)
+        owner = np.rint((k[:, 1, 1] - 21) * 10000)
+        self.assertTrue(np.all(owner >= 4))  # Failed attempt and global anchors are excluded.
+        expected = (np.arange(count) + 100 * owner)[:, None, None]
+        np.testing.assert_array_equal(confidence, np.broadcast_to(expected, depth.shape))
+
+    def test_omega_rejects_missing_or_misaligned_confidence(self):
+        for bad in [None, np.ones((2, 1, 1))]:
+            def predict(ids):
+                return (*scene(ids)[:3], bad)
+
+            with self.assertRaisesRegex(ValueError, "confidence"):
+                batching.run(40, 16, predict, Mock(), MemoryError, Mock(), engine="omega")
 
     def test_retry_is_bounded_and_only_handles_allocator_failure(self):
         for failure, calls in [(MemoryError(), 3), (ValueError(), 1)]:

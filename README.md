@@ -12,7 +12,13 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 ![Choose photos, confirm research use, select pose refinement and reconstruct. Check the batch counter, enable Undistort and start training.](docs/media/panel-guide.png)
 
-For **Video**, choose a file and set **Sample FPS**. For a preview, leave **Enhancement** off. The default limit is 600 images total. Batch size is automatic.
+**LoopMap and VGGT-Omega use all selected photos or sampled video frames by default.** Keep neighboring shots in capture order with enough overlap to recognize the same features.
+
+- **Photos** uses every supported image in the folder, sorted by filename in natural order (2 before 10).
+- **Video** samples from **Start (s)** to the end at **Sample FPS**, up to the source frame rate.
+- **For a preview**, choose **Advanced → Frame Limit → Custom** and enter **Max frames** (at least 2). This uses the first N photos or samples. Leave **Enhancement** off for a faster preview. Choose **All** to restore the default.
+
+The worker chooses a batch size from available GPU memory and retries with smaller batches if inference runs out of VRAM. Long sequences are aligned in overlapping sections. Leave disk space for temporary data, output files and a private batch cache. [How to reuse or clear cached predictions](docs/setup.md#select-a-range).
 
 Inspect the cameras and points after import. If prompted, open an empty project and click **Import dataset**.
 
@@ -32,8 +38,8 @@ RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
 
 | Model | Capture Bridge inference |
 | --- | --- |
-| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | Four passes per batch. Up to 600 ordered photos or video frames with automatic batching, 16 full panoramas, or 12 MAX2 seam-safe groups. |
-| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | One pass with depth confidence. Up to 24 photos, 4 full panoramas or 3 MAX2 seam-safe groups. |
+| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | Four passes per batch. Automatic batches for photos and video. Up to 16 full panoramas or 12 MAX2 seam-safe groups. |
+| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | One pass per batch with depth confidence. Automatic batches for photos and video. Up to 4 full panoramas or 3 MAX2 seam-safe groups. |
 | [Custom model](docs/design.md) | Supply calibrated views and XYZRGB points or a COLMAP folder. |
 
 Capture Bridge runs the official models locally. A full panorama uses six overlapping faces. Original MAX2 footage also supports [SplatRig seam avoidance](docs/design.md#panoramas). The bridge uses a 512 px long edge for up to 24 views and 384 px for larger jobs. Request [LoopMap](https://huggingface.co/facebook/loopmap) and [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) separately.
@@ -43,7 +49,7 @@ Capture Bridge runs the official models locally. A full panorama uses six overla
 | Tool or action | When to use it | What it does |
 | --- | --- | --- |
 | [ffprobe and FFmpeg](docs/setup.md#media-tools) | Video or panoramas | ffprobe checks media properties. FFmpeg extracts video frames at the selected sample rate. |
-| [LoopMap or VGGT-Omega](docs/setup.md#local-models) | Reconstruct from images | Both estimate camera poses and depth to build a colored point cloud. LoopMap aligns overlapping batches automatically. |
+| [LoopMap or VGGT-Omega](docs/setup.md#local-models) | Reconstruct from images | Both estimate camera poses and depth to build a colored point cloud. Both models align overlapping batches automatically for photos and video. |
 | Studio SLAM | Reconstruct without Meta weights | Tracks the camera and builds a sparse point cloud. |
 | [prior-pose-refine](docs/setup.md#pose-refinement) | **Pose refinement** for photos or video | Selects image pairs using camera positions and shared points. Merges the original and new points after refinement. |
 | [COLMAP 4.x CLI](docs/setup.md#install-colmap) | Alongside prior-pose-refine | Matches features, triangulates 3D points and jointly adjusts cameras and points. A CPU build works. |

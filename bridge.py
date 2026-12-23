@@ -169,8 +169,12 @@ def sample(mode, source, dest, fps=1.0, limit=12, cancel=None, *, record_indices
     cancel = cancel or threading.Event()
     if not isinstance(start, int) or start < 0:
         raise ValueError("Start time must be a nonnegative whole number of seconds.")
-    if not 0.1 <= fps <= 30 or not 2 <= limit <= 2000:
-        raise ValueError("Choose 0.1 to 30 FPS and a limit of 2 to 2000 frames.")
+    if not 0.1 <= fps <= 30:
+        raise ValueError("Choose 0.1 to 30 FPS.")
+    if limit is not None and (not isinstance(limit, int) or limit < 2):
+        raise ValueError("Allow at least two frames.")
+    if mode != "video" and (limit is None or limit > 2000):
+        raise ValueError("Choose a limit of 2 to 2000 frames for 360 video.")
     path = Path(source).expanduser().resolve(strict=True)
     target = Path(dest).expanduser().absolute()
     if target.exists() or target.is_symlink():
@@ -218,7 +222,9 @@ def sample(mode, source, dest, fps=1.0, limit=12, cancel=None, *, record_indices
         stage = Path(tmp)
         frames = stage / "frames"
         frames.mkdir()
-        args += ["-an", "-map_metadata", "-1", "-frames:v", str(limit), "-q:v", "2", "frames/%06d.jpg"]
+        if limit is not None:
+            args += ["-frames:v", str(limit)]
+        args += ["-an", "-map_metadata", "-1", "-q:v", "2", "frames/%06d.jpg"]
         with (stage / "ffmpeg.log").open("wb") as log:
             with subprocess.Popen(args, cwd=stage, stderr=log, stdout=subprocess.DEVNULL) as proc:
                 while proc.poll() is None:

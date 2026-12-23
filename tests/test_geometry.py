@@ -18,6 +18,19 @@ else:
 
 @unittest.skipIf(np is None, "Requires the isolated model environment")
 class Projection(unittest.TestCase):
+    def test_mapped_photos_match_regular_preparation_in_input_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / f"{n}.png" for n in (2, 10, 11)]
+            for i, path in enumerate(paths):
+                Image.new("RGB", (62 + i, 44), (i * 40, 0, 80)).save(path)
+            expected, _ = geometry.prepare(paths, "perspective", 48)
+            mapped, rig = geometry.prepare(paths, "perspective", 48, scratch=Path(folder))
+            self.assertFalse(rig)
+            self.assertIsInstance(mapped, np.memmap)
+            np.testing.assert_array_equal(mapped, expected)
+            np.testing.assert_array_equal(mapped[:, 0, 0, 0], [0, 40, 80])
+            del mapped
+
     def test_only_compare_adjacent_matching_faces(self):
         views = [dict(capture_id=t, yaw=y, image=f"{t}-{y}") for t in (1, 3, 4) for y in (0, 90)]
         self.assertEqual(list(enhance.pairs(views)), [("1-0", "3-0"), ("1-90", "3-90"),
