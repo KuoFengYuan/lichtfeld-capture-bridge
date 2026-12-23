@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Local media inspection and frame sampling. No host or ML imports."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from fractions import Fraction
+from pathlib import Path
+
+PHOTOS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
+VIDEOS = {".mp4", ".mov", ".avi", ".mkv"}
+MODES = ("photos", "video", "panorama", "spherical")
+EXPORT = "Export an uncropped 2:1 equirectangular MP4, then select 360 video."
+PROBE_FIELDS = (
+    "stream=index,width,height,codec_name,pix_fmt,avg_frame_rate,time_base,"
+    "start_pts,duration_ts,nb_frames,duration:stream_tags=handler_name:"
+    "stream_side_data=rotation:stream_disposition=attached_pic"
+)
+
+
+def tool(name):
+    value = os.getenv("CAPTURE_BRIDGE_" + name.upper(), name)
+    path = shutil.which(value)
+    if not path:
+        raise ValueError(f"Cannot find {name}. Check PATH or CAPTURE_BRIDGE_{name.upper()}.")
+    return path
+
+
+def probe(path):
+    cmd = [tool("ffprobe"), "-v", "error", "-select_streams", "v",
+           "-show_entries", PROBE_FIELDS, "-of", "json", str(path)]
+    try:
+        data = subprocess.run(cmd, check=True, capture_output=True, timeout=25)
+    except subprocess.CalledProcessError as error:
+        raise ValueError("Cannot read this recording. Check the container and file integrity.") from error
+    streams = json.loads(data.stdout).get("streams", [])
+    return [s for s in streams if not s.get("disposition", {}).get("attached_pic")]
+
+
+def max2_tracks(streams):
+    """Only the tested 8-bit dual EAC layout. Keep both actual container indices."""
+    if len(streams) != 2:
+        raise ValueError("Expected two GoPro video tracks. " + EXPORT)
+    a, b = sorted(streams, key=lambda item: item["index"])
+    for s in (a, b):
+        if (s.get("codec_name") != "hevc" or s.get("pix_fmt") != "yuvj420p"
+                or (s.get("width"), s.get("height")) != (5888, 1920)
+                or s.get("tags", {}).get("handler_name") != "GoPro H.265"
+                or any(d.get("rotation", 0) for d in s.get("side_data_list", []))):
+            raise ValueError("Unverified GoPro recording mode. " + EXPORT)
+    timing = ("time_base", "start_pts", "duration_ts", "nb_frames", "avg_frame_rate")
+    if (a["index"] == b["index"] or any(a.get(k) in (None, "N/A") or a[k] != b.get(k) for k in timing)
+            or int(a["nb_frames"]) < 2 or int(a["duration_ts"]) <= 0):
+        raise ValueError("Missing or mismatched GoPro track timing. " + EXPORT)
+    return [int(a["index"]), int(b["index"])]
+
+
+def plan(mode, path, streams):
+    if mode not in ("video", "spherical"):
+        raise ValueError("Select a video mode.")
+    ext = path.suffix.lower()
+    if ext in (".lrv", ".thm"):
+        raise ValueError("Select the original recording instead of its proxy or thumbnail.")
+    if ext == ".insv":
+        if mode != "spherical":
+            raise ValueError("Select 360 video for an INSV recording.")
+        return dict(route="insta360", tracks=None, ready=False,
+                    next="Keep the original X5/X6 recording. Check it in LichtFeld Capture "
+                         "or use Insta360 Studio. " + EXPORT)
+    if ext == ".360":
+        if mode != "spherical":
+            raise ValueError("Select 360 video for GoPro .360 recordings.")
+        return dict(route="gopro_eac", tracks=max2_tracks(streams), ready=True,
+                    next="Use 360 photos for the extracted panoramas. Check seams before reconstruction.")
+    if ext not in VIDEOS or len(streams) != 1:
+        raise ValueError("Choose a single-track MP4, MOV, MKV or AVI. " + EXPORT)
+    s = streams[0]
+    if mode == "spherical":
+        if (not s.get("height") or s.get("width") != 2*s["height"]
+                or any(d.get("rotation", 0) for d in s.get("side_data_list", []))):
+            raise ValueError("Expected a level, unrotated 2:1 image. " + EXPORT)
+        return dict(route="equirectangular", ready=True, tracks=[s["index"]],
+                    next="Confirm this is a stitched panorama. Choose 360 video.")
+    return dict(route="perspective", ready=True, tracks=[s["index"]],
+                next="Choose Video or use the sampled frames with Photos.")
+
+
+def inspect(mode, source, cancel=None):
+    path = Path(source).expanduser().resolve(strict=True)
+    if mode in ("photos", "panorama"):
+        if not path.is_dir():
+            raise ValueError("Select a photo folder.")
+        files = sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() in PHOTOS)
+        if len(files) < 2:
+            raise ValueError("Choose at least two overlapping photos from different positions.")
+        if mode == "panorama":
+            for i, file in enumerate(files, 1):
+                if cancel and cancel.is_set():
+                    raise InterruptedError("Cancelled")
+                rows = probe(file)
+                if (len(rows) != 1 or not rows[0].get("height")
+                        or rows[0].get("width") != rows[0]["height"] * 2
+                        or any(d.get("rotation", 0) for d in rows[0].get("side_data_list", []))):
+                    raise ValueError(f"Photo {i} must be an upright stitched 2:1 panorama.")
+        return dict(route=mode, count=len(files), ready=True,
+                    next="Use one ordered sequence with overlapping positions.")
+    if not path.is_file():
+        raise ValueError("Select a video file.")
+    if path.suffix.lower() in (".lrv", ".thm", ".insv"):
+        return plan(mode, path, [])
+    return plan(mode, path, probe(path))
+
+
+def graph(tracks, fps):
+    # For 5888 x 1920, two 1984-wide outer faces each include 64 overlap pixels.
+    a, b = tracks
+    stage = f"fps={fps},format=yuv420p,hwupload"
+    return (f"[0:{a}]{stage}[a];[0:{b}]{stage}[b];"
+            "[a][b]v360_vulkan=input=gopromax:overlap=64:output=e:w=4096:h=2048,"
+            "hwdownload,format=yuv420p[out]")
+
+
+def verify_timestamps(path, tracks, cancel, expected):
+    cmd = [tool("ffprobe"), "-v", "error", "-select_streams", "v",
+           "-show_entries", "packet=stream_index,pts", "-of", "csv=p=0", str(path)]
+    stamps = {k: set() for k in tracks}
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
+        try:
+            for line in proc.stdout:
+                if cancel.is_set():
+                    raise InterruptedError("Cancelled")
+                if not line.strip():
+                    continue
+                track, pts = map(int, line.split(",")[:2])
+                if track not in stamps or pts in stamps[track]:
+                    raise ValueError("Unexpected track or duplicate presentation timestamp.")
+                stamps[track].add(pts)
+        finally:
+            if proc.poll() is None and proc.stdout and not proc.stdout.closed:
+                proc.stdout.close()
+        if proc.wait() or len(stamps[tracks[0]]) != expected or stamps[tracks[0]] != stamps[tracks[1]]:
+            raise ValueError("Incomplete or unsynchronized GoPro tracks. " + EXPORT)
+
+
+def sample(mode, source, dest, fps=1.0, limit=12, cancel=None):
+    cancel = cancel or threading.Event()
+    if not 0.1 <= fps <= 30 or not 2 <= limit <= 2000:
+        raise ValueError("Choose 0.1 to 30 FPS and a limit of 2 to 2000 frames.")
+    path = Path(source).expanduser().resolve(strict=True)
+    target = Path(dest).expanduser().absolute()
+    if target.exists() or target.is_symlink():
+        raise FileExistsError("Choose a new output directory.")
+    if not path.is_file():
+        raise ValueError("Sampling requires a video file.")
+    streams = probe(path)
+    job = plan(mode, path, streams)
+    if not job["ready"]:
+        raise ValueError(job["next"])
+    special = Path.home() / ".local/share/lichtfeld-capture-bridge/ffmpeg"
+    ffmpeg = (str(special) if job["route"] == "gopro_eac" and special.is_file()
+              and not os.getenv("CAPTURE_BRIDGE_FFMPEG") else tool("ffmpeg"))
+    args = [ffmpeg, "-nostdin", "-v", "error", "-xerror"]
+    if cancel.is_set():
+        raise InterruptedError("Cancelled")
+    rate = min(fps, float(Fraction(streams[0]["avg_frame_rate"]))) if streams[0].get("avg_frame_rate") not in (None, "0/0") else fps
+    if rate <= 0:
+        raise ValueError("Cannot establish a positive frame rate.")
+    if job["route"] == "gopro_eac":
+        help_text = subprocess.run([ffmpeg, "-hide_banner", "-h", "filter=v360_vulkan"],
+                                   capture_output=True, timeout=10).stdout
+        if b"gopromax" not in help_text or b"overlap" not in help_text:
+            raise ValueError("FFmpeg lacks v360_vulkan with gopromax and overlap. " + EXPORT)
+        verify_timestamps(path, job["tracks"], cancel, int(streams[0]["nb_frames"]))
+        args += ["-init_hw_device", "vulkan", "-i", str(path), "-filter_complex",
+                 graph(job["tracks"], rate), "-map", "[out]"]
+    else:
+        args += ["-i", str(path), "-map", f"0:{job['tracks'][0]}", "-vf", f"fps={rate}"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".bridge-") as tmp:
+        stage = Path(tmp)
+        frames = stage / "frames"
+        frames.mkdir()
+        args += ["-an", "-map_metadata", "-1", "-frames:v", str(limit), "-q:v", "2", "frames/%06d.jpg"]
+        with (stage / "ffmpeg.log").open("wb") as log:
+            with subprocess.Popen(args, cwd=stage, stderr=log, stdout=subprocess.DEVNULL) as proc:
+                while proc.poll() is None:
+                    if cancel.wait(0.1):
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                        raise InterruptedError("Cancelled")
+                if proc.returncode:
+                    raise ValueError("FFmpeg decode or projection failed. Check the video mode and GPU.")
+        images = list(frames.glob("*.jpg"))
+        if len(images) < 2 or any(not f.stat().st_size for f in images):
+            raise ValueError("Too few frames. Increase the sample rate or choose a longer recording.")
+        if cancel.is_set():
+            raise InterruptedError("Cancelled")
+        job.update(count=len(images), sample_fps=rate, limit=limit,
+                   next="Choose Photos." if mode == "video" else "Choose 360 photos.")
+        (stage / "ffmpeg.log").unlink()
+        (stage / "capture.json").write_text(json.dumps(job, indent=2) + "\n", encoding="utf-8")
+        target.mkdir()
+        try:
+            (stage / "capture.json").rename(target / "capture.json")
+            frames.rename(target / "frames")
+        except OSError:
+            (target / "capture.json").unlink(missing_ok=True)
+            target.rmdir()
+            raise
+        return job
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=MODES)
+    parser.add_argument("source")
+    parser.add_argument("--output", help="New folder for sampled video frames")
+    parser.add_argument("--fps", type=float, default=1)
+    parser.add_argument("--limit", type=int, default=12)
+    a = parser.parse_args()
+    try:
+        result = (sample(a.mode, a.source, a.output, a.fps, a.limit) if a.output
+                  else inspect(a.mode, a.source))
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2))
+    return 0 if result["ready"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
