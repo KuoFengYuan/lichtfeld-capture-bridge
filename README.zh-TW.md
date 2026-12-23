@@ -8,11 +8,13 @@
 
 [Linux 與 Windows 安裝](docs/setup.zh-TW.md#安裝) · [設定模型](docs/setup.zh-TW.md#本機模型)。開啟空白專案，切到 **Capture Bridge**。
 
+選配 · [安裝 COLMAP](docs/setup.zh-TW.md#安裝-colmap) → [設定姿態精修](docs/setup.zh-TW.md#姿態精修)
+
 ![選擇照片、勾選研究用途、啟用姿態精修後按開始重建。查看批次，確認去畸變，再開始訓練。](docs/media/panel-guide.zh-TW.png)
 
 **影片**選檔案後設定**取樣幀率**。快速預覽可將**重建強化**設為**關閉**。影格上限預設為 600 張，單批大小自動調整。
 
-自動匯入後先檢查相機與點雲。若顯示**匯入資料集**，先開空白專案再按。[姿態精修設定](docs/setup.zh-TW.md#姿態精修)
+自動匯入後先檢查相機與點雲。若顯示**匯入資料集**，先開空白專案再按。
 
 ![Wietrznia 採石場的六條航線，從 LoopMap 相機位置、點雲到訓練完成的 3DGS 飛覽](docs/media/wietrznia.webp)
 

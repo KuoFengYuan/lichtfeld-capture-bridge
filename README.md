@@ -8,11 +8,13 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 [Install on Linux or Windows](docs/setup.md#install) · [Set up the model](docs/setup.md#local-models). Open **Capture Bridge** in an empty project.
 
+Optional · [Install COLMAP](docs/setup.md#install-colmap) → [Set up pose refinement](docs/setup.md#pose-refinement)
+
 ![Choose photos, confirm research use, select pose refinement and reconstruct. Check the batch counter, enable Undistort and start training.](docs/media/panel-guide.png)
 
 For **Video**, choose a file and set **Sample FPS**. For a preview, leave **Enhancement** off. The default limit is 600 images total. Batch size is automatic.
 
-Inspect the cameras and points after import. If prompted, open an empty project and click **Import dataset**. [Set up pose refinement](docs/setup.md#pose-refinement)
+Inspect the cameras and points after import. If prompted, open an empty project and click **Import dataset**.
 
 ![Six drone passes over Wietrznia Quarry, from LoopMap cameras and points to the trained 3DGS flyover](docs/media/wietrznia.webp)
 

@@ -63,9 +63,30 @@ python tools/download_weights.py --model loopmap
 - Linux · `export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"`
 - PowerShell · `$env:CAPTURE_BRIDGE_WEIGHTS = Join-Path $PWD 'weights'`
 
+### 安裝 COLMAP
+
+**重建強化 → 姿態精修**需要 COLMAP 4.x 命令列工具，CPU 版即可。只跑 LoopMap 或匯入既有資料集可跳過。內建精修無須安裝 PyCOLMAP。
+
+**Windows x64**
+
+1. 從 [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) 下載 `colmap-x64-windows-nocuda.zip` 並完整解壓。
+2. 在「環境變數 → 使用者變數 → Path → 編輯 → 新增」加入含 `colmap.exe` 的 `bin` 資料夾。
+3. 重新開啟 PowerShell，執行 `where.exe colmap` 和 `colmap -h`。確認路徑與版本後重啟 Studio。
+
+**Linux x86-64（[Conda](https://anaconda.org/conda-forge/colmap)）**
+
+```bash
+conda create -n capture-colmap --override-channels -c conda-forge 'colmap=4.1.1=cpu*'
+conda activate capture-colmap
+command -v colmap
+colmap -h
+```
+
+每次先啟用 `capture-colmap`，再從同一終端機啟動 Studio。若版本仍為 3.x，請檢查 `PATH` 順序。[其他安裝方式](https://colmap.github.io/install.html)
+
 ### 姿態精修
 
-同一鏡頭至少需要三張重疊影像。將 COLMAP 4.x 加入 PATH，從 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 原始碼目錄執行下方指令。兩平台都使用 CPU 進行 COLMAP 精修，無須安裝 PyCOLMAP。
+先[安裝 COLMAP](setup.zh-TW.md#安裝-colmap)，並準備同一鏡頭的至少三張重疊影像。從 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 原始碼目錄執行下方指令。
 
 **Linux**
 

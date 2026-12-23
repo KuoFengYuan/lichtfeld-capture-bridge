@@ -63,9 +63,30 @@ Choose the file under **Checkpoint** or set the variable below and launch Studio
 - Linux · `export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"`
 - PowerShell · `$env:CAPTURE_BRIDGE_WEIGHTS = Join-Path $PWD 'weights'`
 
+### Install COLMAP
+
+**Enhancement → Pose refinement** requires the COLMAP 4.x command-line tools. A CPU build works. Skip this step for LoopMap alone or an existing dataset. Native refinement does not require PyCOLMAP.
+
+**Windows x64**
+
+1. Download `colmap-x64-windows-nocuda.zip` from [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) and extract the entire archive.
+2. In **Environment Variables → User variables → Path → Edit → New**, add the `bin` folder containing `colmap.exe`.
+3. Open a new PowerShell window. Run `where.exe colmap` and `colmap -h`. Verify the path and version, then restart Studio.
+
+**Linux x86-64 ([Conda](https://anaconda.org/conda-forge/colmap))**
+
+```bash
+conda create -n capture-colmap --override-channels -c conda-forge 'colmap=4.1.1=cpu*'
+conda activate capture-colmap
+command -v colmap
+colmap -h
+```
+
+Activate `capture-colmap` before each session and launch Studio from that terminal. If you still see 3.x, check your `PATH` order. [Other installation methods](https://colmap.github.io/install.html)
+
 ### Pose refinement
 
-Use at least three overlapping views from one lens. Put COLMAP 4.x on PATH. Run these commands from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout. Both systems use CPU COLMAP without PyCOLMAP.
+[Install COLMAP](setup.md#install-colmap) first. Use at least three overlapping views from one lens. Run the commands below from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout.
 
 **Linux**
 
