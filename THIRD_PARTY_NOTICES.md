@@ -16,6 +16,7 @@ The plugin package contains the bridge source, manifest, documentation and licen
 
 ## Host and optional worker
 
+- Panel guides show Capture Bridge in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda) on Windows (GPL-3.0-or-later). The annotated panel excerpts use a synthetic capture.
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE) is GPL-3.0-or-later with a specific [NVIDIA GPU library exception](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE-EXCEPTION.txt). The host exception is specific to its terms. Review it before redistributing a host build.
 - Host components [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/anycalib/MODEL_CARD.md) and [DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/da3/MODEL_CARD.md) are identified by the host as Apache-2.0 for code and weights. Studio SLAM requests sparse tracking with dense depth disabled. The separate native Capture playback route uses Studio settings.
 - The checkout downloader uses [Hugging Face Hub](https://github.com/huggingface/huggingface_hub) ([Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)). [Checkpoint pins](worker/checkpoints.py) use the official file sizes and SHA-256 values. The ZIP omits the downloader.

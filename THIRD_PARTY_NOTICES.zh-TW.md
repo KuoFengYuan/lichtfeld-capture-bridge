@@ -16,6 +16,7 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 
 ## 宿主程式與選用的背景程序
 
+- 操作圖解取自 Windows 上的 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda)（GPL-3.0-or-later）與 Capture Bridge。使用合成素材展示介面，擷取控制項並加上步驟與標示。
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE) 採用 GPL-3.0-or-later，另有 [NVIDIA GPU 函式庫例外](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE-EXCEPTION.txt)。該例外依宿主程式的條款適用，重新散布前請查閱原文。
 - 宿主程式將 [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/anycalib/MODEL_CARD.md)、[DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/da3/MODEL_CARD.md) 的程式與權重標示為 Apache-2.0。Studio SLAM 路徑關閉稠密深度，另行啟動的 Capture 影片追蹤則使用 Studio 自身設定。
 - 原始碼內的下載工具使用 [Hugging Face Hub](https://github.com/huggingface/huggingface_hub)（[Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)）。[權重版本](worker/checkpoints.py)依官方檔案的大小與 SHA-256 驗證。ZIP 不含下載工具。

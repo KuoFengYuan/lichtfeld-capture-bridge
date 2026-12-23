@@ -1,13 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build a source-only plugin archive without inspecting local capture folders."""
+"""Build the plugin and its illustrated guides without inspecting local capture folders."""
 
+from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 PREVIEW = "docs/media/wietrznia.webp"
 PREVIEW_URL = "https://raw.githubusercontent.com/KuoFengYuan/lichtfeld-capture-bridge/main/" + PREVIEW
+GUIDES = {
+    "docs/media/panel-guide.png": "e08ea42c5e4872fb8835ed429965d287e6e658ecb18e42a927788e506a770c51",
+    "docs/media/panel-guide.zh-TW.png": "c79d69ccc0272d0350d5ae98a7cba61b0e58510b30d7cceaeed8ee4d258ef7bb",
+}
 FILES = (
+    *GUIDES,
     "pyproject.toml", "__init__.py", "bridge.py", "reconstruction.py", "workflow.py",
     "panels/__init__.py", "panels/main_panel.py", "panels/localization.py",
     "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/batching.py", "worker/geometry.py",
@@ -28,8 +34,13 @@ def build():
             if source.is_symlink() or not source.resolve().is_relative_to(ROOT):
                 raise ValueError(name)
             entry = "lichtfeld_capture_bridge/" + name
-            if name in ("README.md", "README.zh-TW.md"):
-                # Keep the public animation out of the source-only installer.
+            if name in GUIDES:
+                data = source.read_bytes()
+                if sha256(data).hexdigest() != GUIDES[name]:
+                    raise ValueError(f"Review the panel guide before updating its checksum: {name}")
+                out.writestr(entry, data)
+            elif name in ("README.md", "README.zh-TW.md"):
+                # Keep the larger public animation online.
                 text = source.read_text(encoding="utf-8")
                 out.writestr(entry, text.replace(f"]({PREVIEW})", f"]({PREVIEW_URL})"))
             else:
