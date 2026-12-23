@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from bisect import bisect_left
 from fractions import Fraction
 from pathlib import Path
 
@@ -115,10 +116,13 @@ def inspect(mode, source, cancel=None):
     return plan(mode, path, probe(path))
 
 
-def graph(tracks, fps):
+def graph(tracks, fps, indices=None):
     # For 5888 x 1920, two 1984-wide outer faces each include 64 overlap pixels.
     a, b = tracks
-    stage = f"fps={fps},format=yuv420p,hwupload"
+    selector = f"fps={fps}"
+    if indices is not None:
+        selector = "select=" + "+".join(f"eq(n\\,{i})" for i in indices)
+    stage = selector + ",format=yuv420p,hwupload"
     return (f"[0:{a}]{stage}[a];[0:{b}]{stage}[b];"
             "[a][b]v360_vulkan=input=gopromax:overlap=64:output=e:w=4096:h=2048,"
             "hwdownload,format=yuv420p[out]")
@@ -144,10 +148,27 @@ def verify_timestamps(path, tracks, cancel, expected):
                 proc.stdout.close()
         if proc.wait() or len(stamps[tracks[0]]) != expected or stamps[tracks[0]] != stamps[tracks[1]]:
             raise ValueError("Incomplete or unsynchronized GoPro tracks. " + EXPORT)
+    return sorted(stamps[tracks[0]])
 
 
-def sample(mode, source, dest, fps=1.0, limit=12, cancel=None):
+def select_indices(stamps, time_base, rate, limit, start=0):
+    """Select actual presentation frames at or after each requested media time."""
+    step = 1 / (Fraction(time_base) * Fraction(str(rate)))
+    first = stamps[0] + start / Fraction(time_base)
+    indices = []
+    for k in range(limit):
+        i = bisect_left(stamps, first + k * step)
+        if i == len(stamps):
+            break
+        if not indices or indices[-1] != i:
+            indices.append(i)
+    return indices
+
+
+def sample(mode, source, dest, fps=1.0, limit=12, cancel=None, *, record_indices=False, start=0):
     cancel = cancel or threading.Event()
+    if not isinstance(start, int) or start < 0:
+        raise ValueError("Start time must be a nonnegative whole number of seconds.")
     if not 0.1 <= fps <= 30 or not 2 <= limit <= 2000:
         raise ValueError("Choose 0.1 to 30 FPS and a limit of 2 to 2000 frames.")
     path = Path(source).expanduser().resolve(strict=True)
@@ -174,10 +195,23 @@ def sample(mode, source, dest, fps=1.0, limit=12, cancel=None):
                                    capture_output=True, timeout=10).stdout
         if b"gopromax" not in help_text or b"overlap" not in help_text:
             raise ValueError("FFmpeg lacks v360_vulkan with gopromax and overlap. " + EXPORT)
-        verify_timestamps(path, job["tracks"], cancel, int(streams[0]["nb_frames"]))
+        stamps = verify_timestamps(path, job["tracks"], cancel, int(streams[0]["nb_frames"]))
+        indices = None
+        if record_indices or start:
+            time_base = streams[0]["time_base"]
+            indices = select_indices(stamps, time_base, rate, limit, start)
+            if len(indices) < 2:
+                raise ValueError("Too few frames after the selected start time.")
+            job.update(time_base=time_base, frames=[
+                dict(index=i, pts=stamps[i]) for i in indices
+            ])
         args += ["-init_hw_device", "vulkan", "-i", str(path), "-filter_complex",
-                 graph(job["tracks"], rate), "-map", "[out]"]
+                 graph(job["tracks"], rate, indices), "-map", "[out]"]
+        if indices is not None:
+            args += ["-fps_mode", "passthrough"]
     else:
+        if start:
+            args += ["-ss", str(start)]
         args += ["-i", str(path), "-map", f"0:{job['tracks'][0]}", "-vf", f"fps={rate}"]
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".bridge-") as tmp:
@@ -198,11 +232,13 @@ def sample(mode, source, dest, fps=1.0, limit=12, cancel=None):
                 if proc.returncode:
                     raise ValueError("FFmpeg decode or projection failed. Check the video mode and GPU.")
         images = list(frames.glob("*.jpg"))
+        if "frames" in job and len(images) != len(job["frames"]):
+            raise ValueError("Projected frame count differs from the MAX2 timestamp selection.")
         if len(images) < 2 or any(not f.stat().st_size for f in images):
             raise ValueError("Too few frames. Increase the sample rate or choose a longer recording.")
         if cancel.is_set():
             raise InterruptedError("Cancelled")
-        job.update(count=len(images), sample_fps=rate, limit=limit,
+        job.update(count=len(images), sample_fps=rate, limit=limit, start_seconds=start,
                    next="Choose Photos." if mode == "video" else "Choose 360 photos.")
         (stage / "ffmpeg.log").unlink()
         (stage / "capture.json").write_text(json.dumps(job, indent=2) + "\n", encoding="utf-8")

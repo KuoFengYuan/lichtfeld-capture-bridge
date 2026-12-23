@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """UI-owned workflow with a single background process supervisor."""
 
+from collections import deque
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import tempfile
@@ -27,25 +28,33 @@ class Workflow:
         self.message = "Select a capture or an existing COLMAP folder."
         self.dataset = self.job = self.output = None
         self.generation = None
+        self.history = deque(maxlen=6)
+        self.started = self.finished = None
+        self.views = ""
 
     @property
     def busy(self):
         return self.state in ("working", "loading", "starting", "training")
 
-    def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint=""):
+    def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint="",
+                acknowledged=False, avoid_seams=False, start=0):
         if self.busy or host.is_training_active():
             raise RuntimeError("Finish the current operation first.")
         worker = resolve_worker(host, engine) if mode != "dataset" and engine.startswith(PREFIX) else None
         self.cancel.clear()
         self.dataset = self.job = self.output = self.generation = None
+        self.history.clear()
+        self.views = ""
+        self.started, self.finished = time.monotonic(), None
         self.state, self.message = "working", "Starting"
 
         def work():
             def status(text):
-                self.events.put(("progress", text))
+                self.events.put(("progress", (time.monotonic(), str(text))))
             try:
                 result = reconstruct(mode, source, workspace, engine, fps, limit,
-                                     self.cancel, status, provider=worker, checkpoint=checkpoint)
+                                     self.cancel, status, provider=worker, checkpoint=checkpoint,
+                                     acknowledged=acknowledged, avoid_seams=avoid_seams, start=start)
                 self.events.put(("prepared", result))
             except Exception as exc:
                 self.events.put(("failed", str(exc)))
@@ -113,11 +122,20 @@ class Workflow:
                 event, data = self.events.get_nowait()
             except Empty:
                 break
+            if event == "progress":
+                when, text = data
+                title, _, detail = text.partition(" · ")
+                if title == "Starting local worker":
+                    self.views = detail
+                if self.history and self.history[-1][1] == title:
+                    self.history.pop()
+                self.history.append((int(when - self.started), title, detail))
+                self.message = text
+                continue
+            self.finished = time.monotonic()
             if event == "prepared" and not self.cancel.is_set():
                 self.dataset, self.job = data
                 self.state, self.message = "prepared", "COLMAP dataset prepared. Import into an empty project."
-            elif event == "progress":
-                self.message = data
             else:
                 self.state, self.message = "idle", "Cancelled" if self.cancel.is_set() else data
         if self.state == "loading":

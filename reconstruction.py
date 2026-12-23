@@ -12,7 +12,7 @@ import tempfile
 
 from . import bridge
 from .providers import run_provider
-from .models import FAST_VIEWS, export_dataset, model_adapter
+from .models import ENGINES, export_dataset
 
 
 def host_command():
@@ -52,13 +52,27 @@ def validate_dataset(path):
     raise ValueError("Expected COLMAP cameras, images and points3D in sparse/0 or sparse/.")
 
 
-def run_command(cmd, log, cancel):
+def read_progress(stream, status):
+    # Consume only complete events from our worker. Leave diagnostics in the file.
+    while True:
+        offset = stream.tell()
+        line = stream.readline()
+        if not line.endswith(b"\n"):
+            stream.seek(offset)
+            return
+        if line.startswith(b"[bridge] "):
+            status(line.decode("utf-8", errors="replace").strip().split(" ", 2)[-1])
+
+
+def run_command(cmd, log, cancel, *, status=None):
     if cancel.is_set():
         raise InterruptedError("Cancelled")
-    with log.open("wb") as output, subprocess.Popen(
+    with log.open("wb") as output, log.open("rb") as reader, subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
         while proc.poll() is None:
+            if status:
+                read_progress(reader, status)
             if cancel.wait(0.15):
                 proc.terminate()
                 try:
@@ -66,6 +80,8 @@ def run_command(cmd, log, cancel):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                 raise InterruptedError("Cancelled")
+        if status:
+            read_progress(reader, status)
         if proc.returncode:
             raise RuntimeError(f"{Path(cmd[0]).name} failed. See {log}")
 
@@ -94,7 +110,8 @@ def as_movie(folder, job, rate, cancel):
     return movie
 
 
-def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, provider=None, checkpoint=""):
+def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, provider=None,
+                checkpoint="", acknowledged=False, avoid_seams=False, start=0):
     if cancel.is_set():
         raise InterruptedError("Cancelled")
     if not source.strip() or not parent.strip():
@@ -108,7 +125,7 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
     status("Checking source")
     if mode == "dataset":
         return validate_dataset(path), workspace
-    if provider is None and engine != "studio" and engine not in FAST_VIEWS:
+    if provider is None and engine != "studio" and engine not in ENGINES:
         raise ValueError("Unknown reconstruction engine.")
     plan = bridge.inspect(mode, path, cancel)
     native = engine == "studio"
@@ -117,11 +134,16 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
         raise ValueError("Use 360 video and Studio SLAM for calibrated INSV. " + bridge.EXPORT)
     if native:
         command = host_command()
-    elif provider is None:
-        spec, worker = model_adapter(engine)
     workspace.mkdir(parents=True, exist_ok=True)
     job = Path(tempfile.mkdtemp(prefix="capture-", dir=workspace))
     spherical = mode in ("spherical", "panorama")
+    if not native and provider is None:
+        result = export_dataset(engine, path, job, mode, fps, limit, cancel, status, run_command,
+                                checkpoint=checkpoint, acknowledged=acknowledged, avoid_seams=avoid_seams,
+                                start=start)
+        if cancel.is_set():
+            raise InterruptedError("Cancelled")
+        return validate_dataset(result), job
     if plan["route"] == "gopro_eac":
         status("Checking both MAX2 tracks and projecting panoramas")
         sampled = bridge.sample(mode, path, job / "sample", fps, limit, cancel)
@@ -136,25 +158,18 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
         path = as_movie(path, job, fps, cancel)
     if cancel.is_set():
         raise InterruptedError("Cancelled")
-    if native:
-        status("Tracking cameras and building a sparse map")
-        result = job / "dataset"
-        cmd = [command, "--slam", "-d", str(path), "-o", str(result), "--slam-no-dense",
-               "--slam-fps", "30"]
-        if spherical and not insta:
-            cmd.append("--slam-equirectangular")
-        try:
-            run_command(cmd, job / "studio.log", cancel)
-        except RuntimeError as error:
-            if insta:
-                raise RuntimeError(f"{error} Check lens calibration and companion files. {bridge.EXPORT}") from error
-            raise
-    else:
-        status("Starting the installed FeedForward worker")
-        result = export_dataset(
-            spec, worker, engine, path, job, photos=mode == "photos",
-            spherical=spherical, fps=fps, limit=limit, cancel=cancel, status=status, checkpoint=checkpoint,
-        )
+    status("Tracking cameras and building a sparse map")
+    result = job / "dataset"
+    cmd = [command, "--slam", "-d", str(path), "-o", str(result), "--slam-no-dense",
+           "--slam-fps", "30"]
+    if spherical and not insta:
+        cmd.append("--slam-equirectangular")
+    try:
+        run_command(cmd, job / "studio.log", cancel)
+    except RuntimeError as error:
+        if insta:
+            raise RuntimeError(f"{error} Check lens calibration and companion files. {bridge.EXPORT}") from error
+        raise
     if cancel.is_set():
         raise InterruptedError("Cancelled")
     return validate_dataset(result), job

@@ -1,34 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Download the two authorized Fast checkpoints into an ignored local directory."""
+"""Download the two authorized model checkpoints into an ignored local directory."""
 
 import argparse
-from hashlib import sha256
 from pathlib import Path
+import sys
 
-ROOT = Path(__file__).resolve().parents[1] / "weights"
-# Official files pinned by FeedForward 1.3.0. See the matching links in docs/setup.md.
-MODELS = {
-    "loopmap": ("facebook/loopmap", "62fda9617533dc0da792a8ac0062b5fb86dfd051",
-                "model.safetensors", 4584798212,
-                "7ac34169981e2846142595f1a4080a22134b68b6a9e8f41e391d103ed3621e57"),
-    "vggt-omega": ("facebook/VGGT-Omega", "1041e80fc0e911235d3426b0a3d9a81075111a53",
-                   "vggt_omega_1b_512.pt", 4576706117,
-                   "c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934"),
-}
+PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT))
+from worker.checkpoints import MODELS, verify
+
+ROOT = PROJECT / "weights"
 
 
 class CheckpointError(ValueError):
     """A local validation failure safe to display."""
-
-
-def verify(path, size, expected):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
-        return False
-    digest = sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest() == expected
 
 
 def download(key, fetch):
