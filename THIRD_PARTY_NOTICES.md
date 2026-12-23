@@ -4,6 +4,12 @@ English · [繁體中文](THIRD_PARTY_NOTICES.zh-TW.md)
 
 Capture Bridge is an independent plugin for LichtFeld Studio. Project and camera names identify compatibility. No sponsorship or endorsement is implied. The source is offered under [GPL-3.0-or-later](LICENSE). This license permits commercial use of the plugin code. It grants no rights to external models, recordings or trademarks.
 
+## Disclaimer for noncommercial research and experiments
+
+This project is intended for noncommercial research and experimentation. The [GPL](LICENSE) governs use and distribution of the plugin code. To the extent permitted by law, the plugin is provided as is, without guarantees of accuracy, completeness or fitness for a particular purpose. See GPL sections 15 and 16 for warranty and liability terms.
+
+Camera trajectories can drift. Depth maps and point clouds may have only relative scale. Keep the original captures and verify results against independent measurements. Do not rely on the output alone for surveying or safety decisions.
+
 ## What ships
 
 The plugin package contains the bridge source, manifest, documentation and license. No Studio binary, other plugin source, model code, checkpoints, FFmpeg executable, camera SDK, raw media or trained scene is included. Keep this notice and the GPL text with redistributed copies. Preserve relevant attribution, identify modifications and comply with the GPL corresponding-source requirements when conveying builds.
@@ -23,10 +29,20 @@ The plugin package contains the bridge source, manifest, documentation and licen
 | Meta VGGT-Omega | [Source license](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/LICENSE) | [Weight agreement](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/LICENSE.txt) | FAIR Noncommercial Research License v1 and Acceptable Use Policy |
 | Meta LoopMap | [Source license](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE) | [Weight agreement](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/LICENSE) | FAIR Noncommercial Research License v1 and Acceptable Use Policy |
 | DINOv3 | [DINOv3 License](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) | [FeedForward bundled legal text](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/LICENSES/DINOv3-License.txt) | Separate encoder terms and attribution where applicable |
+| Solv3R (external experiment only) | [Apache-2.0](https://github.com/ubc-vision/solv3r/blob/c3851d30fa5c8574352d6b2e1144b5b25143640d/LICENSE) | [NVIDIA License §3.3](https://github.com/ubc-vision/solv3r/blob/c3851d30fa5c8574352d6b2e1144b5b25143640d/LICENSES/NVIDIA-LICENSE.txt) | Weights and derivatives are limited to noncommercial research and evaluation. The plugin does not include this model. |
 
-Review the current access agreement before obtaining any checkpoint. Gated files may require approval. The checkpoint links above follow the upstream release's pinned records. No gated weights were retrieved or independently verified for this release. LoopMap includes VGGT-Omega functionality in its own model.
+### Using LoopMap and VGGT-Omega
 
-Under FAIR section 1.b, research materials and their outputs or results are limited to noncommercial research uses as defined by the agreement. This includes camera estimates, depths and point data. Retain notices and provenance with exported datasets. Do not presume a trained splat or a converted COLMAP folder is free to reuse or redistribute. Review downstream rights before sharing. Acknowledge relevant research materials in publications. Supply the agreement and apply its distribution terms when distributing covered materials or derivatives. Follow the acceptable use policy and applicable law. Separate permission is needed for uses outside the grant.
+Request access for each model you use and review its current agreement. Download approval remains subject to the [FAIR license and Acceptable Use Policy](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/LICENSES/FAIR-Noncommercial-Research-License-v1.txt). The weight references follow FeedForward's pinned revisions. No gated checkpoints were downloaded or independently verified for this release.
+
+| Activity | Terms and practical guidance |
+| --- | --- |
+| Research experiments | The FAIR definition and §1.b.i limit use to noncommercial research. Qualifying experiments can compare camera poses, depth and 3DGS reconstruction quality. |
+| COLMAP and 3DGS | The use restriction covers outputs such as camera estimates, depth and points. Format conversion, pose refinement and 3DGS training with these results grant no commercial rights. Keep a record of the model, revision and license source. |
+| Products and paid services | This license prohibits commercial use of the models and their outputs, including in commercial products, paid reconstruction services and commercial client deliverables. Obtain separate rights for those uses. |
+| Publication and redistribution | Acknowledge the research materials in publications. Distribute covered materials or their derivatives under the same agreement and include a copy (§1.b.ii–iii). Check rights to the source data and results before sharing datasets or scenes. |
+
+For custom models, check the terms for code, weights and outputs separately. This summary is for guidance. The original agreements govern each component.
 
 ## Media tools and data
 
