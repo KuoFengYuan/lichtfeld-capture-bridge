@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
 import importlib
+import io
+import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -89,65 +93,88 @@ class Inputs(unittest.TestCase):
                                  5, 20, event, lambda msg: None)
         self.assertFalse((self.root / "out").exists())
 
-    def test_optional_worker_receives_cached_only_job(self):
-        src = self.root / "samples"
-        src.mkdir()
-        for i in (1, 2):
-            (src / f"{i}.jpg").touch()
-        worker = Mock(return_value=model(self.root / "result"))
-        for engine in ("omega", "loopmap"):
-            spec = SimpleNamespace(options=lambda quality: dict(max_frames=32, backend=engine))
-            with patch.object(jobs, "model_adapter", return_value=(spec, worker)):
-                jobs.reconstruct("photos", str(src), str(self.root), engine, 5, 50, threading.Event(), lambda msg: None)
-            options = worker.call_args.args[0]
-            self.assertTrue(options["offline"])
-            self.assertTrue(options["input_is_images"])
-            self.assertEqual(options["max_frames"], 32)
+    def test_local_runtime_rejects_unconfirmed_or_corrupt_files(self):
+        path = self.root / "wrong.pt"
+        with self.assertRaises(PermissionError):
+            models.runtime("omega", str(path), False, threading.Event())
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            models.runtime("omega", str(path), True, threading.Event())
+        path.write_bytes(b"bad")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            models.runtime("omega", str(path), True, threading.Event())
 
-    def test_denied_model_never_runs_worker(self):
-        module = SimpleNamespace(__name__="test_ff")
-        plugin = SimpleNamespace(info=SimpleNamespace(version="1.3.0"), module=module)
-        manager = Mock()
-        manager.instance.return_value.get_active_plugins_snapshot.return_value = [("FeedForward", plugin)]
-        licensing = Mock()
-        licensing.require_ack.side_effect = PermissionError("Review terms")
-        with (patch.dict(sys.modules, {"lfs_plugins.manager": SimpleNamespace(PluginManager=manager)}),
-              patch.object(models, "import_module", side_effect=[SimpleNamespace(MODELS={"omega": "spec"}), licensing]) as imports):
-            with self.assertRaises(PermissionError):
-                jobs.model_adapter("omega")
-            self.assertEqual(imports.call_count, 2)
+    def test_local_model_command_and_source_order(self):
+        source = self.root / "photos"
+        source.mkdir()
+        for name in ("10.jpg", "2.jpg", "1.jpg"):
+            (source / name).touch()
+        for engine, key in models.ENGINES.items():
+            path = self.root / key / "checkpoint"
+            path.parent.mkdir()
+            path.write_bytes(b"abc")
+            spec = ("repo", "rev", "checkpoint", 3, hashlib.sha256(b"abc").hexdigest())
 
-    def test_local_checkpoint_keeps_worker_offline(self):
-        path = self.root / "model.pt"
-        spec = SimpleNamespace(options=lambda quality: dict(max_frames=16))
-        worker = Mock()
-        options = dict(photos=True, spherical=False, fps=1, limit=32, cancel=threading.Event(),
-                       status=Mock(), checkpoint=str(path))
-        with self.assertRaises(FileNotFoundError):
-            models.export_dataset(spec, worker, "omega", self.root, self.root, **options)
-        worker.assert_not_called()
-        path.touch()
-        models.export_dataset(spec, worker, "omega", self.root, self.root, **options)
-        settings = worker.call_args.args[0]
-        self.assertEqual(settings["checkpoint"], str(path))
-        self.assertTrue(settings["offline"])
-        self.assertEqual(settings["max_frames"], 16)
+            def launch(cmd, log, cancel, *, status):
+                self.assertEqual(cmd[:2], [sys.executable, "-I"])
+                self.assertEqual(Path(cmd[2]).name, "predict.py")
+                data = json.loads(Path(cmd[3]).read_text())
+                self.assertEqual(data["layout"], "perspective")
+                self.assertEqual(data["engine"], engine)
+                self.assertEqual(data["checkpoint"], str(path))
+                self.assertEqual([Path(p).name for p in data["images"]], ["1.jpg", "2.jpg"])
+                model(log.parent / "dataset", "txt")
 
-    def test_model_view_budgets_and_depth_export(self):
-        for engine, budget in (("omega", 32), ("loopmap", 48)):
-            for panorama in (True, False):
-                worker = Mock()
-                spec = Mock()
-                spec.options.return_value = dict(backend=engine, max_frames=budget)
-                models.export_dataset(spec, worker, engine, "clip.mp4", self.root,
-                                      photos=False, spherical=panorama, fps=2, limit=100,
-                                      cancel=threading.Event(), status=Mock())
-                options = worker.call_args.args[0]
-                spec.options.assert_called_once_with(0)
-                self.assertEqual(options["max_frames"], budget // (8 if panorama else 1))
-                self.assertEqual(options["input_path"], ["clip.mp4"] if panorama else "clip.mp4")
-                self.assertEqual(options["point_budget"], 300_000)
-                self.assertTrue(options["write_depth_maps"] and options["offline"])
+            env = dict(CAPTURE_BRIDGE_PYTHON=sys.executable, CAPTURE_BRIDGE_WEIGHTS=str(self.root))
+            with (patch.dict(os.environ, env), patch.dict(models.MODELS, {key: spec}),
+                  patch.object(jobs, "run_command", side_effect=launch)):
+                ds, job = jobs.reconstruct("photos", str(source), str(self.root), engine, 2, 2,
+                                           threading.Event(), Mock(), acknowledged=True)
+            self.assertEqual(ds, job / "dataset")
+
+    def test_projection_budgets_are_whole_captures(self):
+        for engine, caps in (("loopmap", (48, 16, 12)), ("omega", (24, 4, 3))):
+            for layout, cap in zip(("perspective", "cube", "lens"), caps):
+                self.assertEqual(models.frame_limit(layout, 200, engine), cap)
+                self.assertEqual(models.frame_limit(layout, 2, engine), 2)
+        self.assertEqual(models.image_edge(24), 512)
+        self.assertEqual(models.image_edge(96), 384)
+
+    def test_partial_worker_output_is_not_a_progress_event(self):
+        events = []
+        reader = io.BytesIO(b"ignored diagnostic\n[bridge] 0.02s Loading")
+        jobs.read_progress(reader, events.append)
+        self.assertEqual(events, [])
+        start = reader.tell()
+        reader.seek(0, 2)
+        reader.write(b" model on GPU\n[bridge] 1.21s Exporting COLMAP dataset\n")
+        reader.seek(start)
+        jobs.read_progress(reader, events.append)
+        jobs.read_progress(reader, events.append)
+        self.assertEqual(events, ["Loading model on GPU", "Exporting COLMAP dataset"])
+
+    def test_max2_uses_synchronized_source_indices(self):
+        pts = [900 + n * 1001 for n in range(100)]
+        ids = bridge.select_indices(pts, "1/30000", 2, 4)
+        self.assertEqual(ids, [0, 15, 30, 45])
+        self.assertEqual(bridge.select_indices(pts, "1/30000", 2, 4, start=2), [60, 75, 90])
+        self.assertEqual(bridge.select_indices(pts, "1/30000", 2, 4, start=5), [])
+        graph = bridge.graph([0, 4], 2, ids)
+        self.assertEqual(graph.count(r"eq(n\,45)"), 2)
+        self.assertIn("[0:4]", graph)
+        self.assertEqual(bridge.select_indices([0, 100, 200], "1/10", 1, 4), [0, 1])
+
+    def test_panorama_model_skips_video_intermediate(self):
+        source = self.root / "photos"
+        source.mkdir()
+        for n in range(3):
+            (source / f"{n}.jpg").touch()
+        with (patch.object(bridge, "probe", return_value=[self.stream]),
+              patch.object(jobs, "as_movie", side_effect=AssertionError),
+              patch.object(jobs, "export_dataset", return_value=model(self.root / "done")) as export):
+            jobs.reconstruct("panorama", str(source), str(self.root), "loopmap", 2, 3,
+                             threading.Event(), Mock(), acknowledged=True)
+        self.assertEqual(export.call_args.args[1], source)
+        self.assertEqual(export.call_args.args[3], "panorama")
 
 
 class Providers(unittest.TestCase):

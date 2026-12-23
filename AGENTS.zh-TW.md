@@ -33,7 +33,7 @@
 - 一律參照 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 架構。改動介面前，核對本機對應版本的外掛範本、Capture 匯入與訓練流程，遵守[轉接器介面](docs/design.zh-TW.md)。禁止提交 `test-data/` 和 `runs/` 的任何內容，包含合成素材和檢查碼。
 - 只有載入外掛時才顯示面板。保持宿主程式原始碼不變。資料準備在背景執行，場景操作交由 Studio 處理，匯入與開始訓練分開確認。
 - 輸入資料一律唯讀。私人素材放在 `test-data/local/`，開發輸出放在 `runs/`。公開議題及 PR 排除實拍資料和執行紀錄。
-- 選用 FeedForward 時，先完成該外掛的安裝與條款確認。禁止打包模型程式、權重、存取憑證或其他外掛。相依項目變更時同步更新[授權聲明](THIRD_PARTY_NOTICES.zh-TW.md)。
+- 使用獨立本機程序執行官方模型，先完成環境設定與各模型條款確認。禁止打包模型程式、權重、存取憑證或其他外掛。相依項目變更時同步更新[授權聲明](THIRD_PARTY_NOTICES.zh-TW.md)。
 
 ## 驗證
 

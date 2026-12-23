@@ -33,7 +33,7 @@ The repository owner authorizes the following workflow for requested changes. A 
 - Use [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) as the architecture reference. Check the matching local checkout, plugin template, Capture handoff and trainer before changing interfaces. Follow the [adapter contract](docs/design.md). Never commit anything from `test-data/` or `runs/`, including generated fixtures and checksums.
 - Keep the panel local to the loaded plugin. Avoid host source changes. Run preparation off the UI thread, leave scene changes to Studio and require separate import and training actions.
 - Treat inputs as read-only. Store private captures under `test-data/local/` and development outputs under `runs/`. Keep raw data and logs out of public issues and PRs.
-- Use the optional FeedForward worker only after its own setup and terms checks. Do not bundle model code, weights, access credentials or other plugins. Update [notices](THIRD_PARTY_NOTICES.md) when dependencies change.
+- Run official model packages in the isolated local worker after setup and model-specific terms checks. Do not bundle model code, weights, access credentials or other plugins. Update [notices](THIRD_PARTY_NOTICES.md) when dependencies change.
 
 ## Validation
 

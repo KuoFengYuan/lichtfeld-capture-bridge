@@ -37,6 +37,8 @@ class PanelTests(unittest.TestCase):
         ui.combo.side_effect = lambda label, index, items: (False, index)
         ui.path_input.side_effect = lambda label, path, folder: (False, path)
         ui.slider_int.side_effect = lambda label, value, low, high: (False, value)
+        ui.input_int.side_effect = lambda label, value: (False, value)
+        ui.checkbox.side_effect = lambda label, value: (False, value)
         ui.button.return_value = False
         for lang, label in [("en", "Reconstruct"), ("zh", "開始重建"), ("de", "Reconstruct")]:
             self.lf.ui.get_current_language.return_value = lang
@@ -46,6 +48,53 @@ class PanelTests(unittest.TestCase):
         self.lf.unregister_class.assert_called_once_with(panel)
         self.assertTrue(flow.cancel.is_set())
         self.assertIsNone(self.plugin.flow)
+
+    def test_redraw_preserves_prepared_max2_and_uses_real_limits(self):
+        view = self.plugin.CapturePanel()
+        view.mode, view.source = 3, "/captures/file.360"
+        view.confirmed["loopmap"] = view.avoid_seams = True
+        ui, flow = Mock(), Mock()
+        flow.busy, flow.state = False, "prepared"
+        ui.combo.side_effect = lambda label, index, items: (True, index)
+        ui.path_input.side_effect = lambda label, value, folder: (True, value)
+        ui.input_int.side_effect = lambda label, value: (False, value)
+        ui.checkbox.side_effect = lambda label, value: (True, value)
+        ui.slider_int.side_effect = lambda label, value, lo, hi: (True, value)
+        ui.button.side_effect = lambda label: label == "Import dataset"
+        view.controls(ui, flow, str)
+        flow.load.assert_called_once_with(self.lf)
+        self.assertEqual(view.source, "/captures/file.360")
+        ui.slider_int.assert_called_with("Frame limit", 12, 2, 12)
+        view.avoid_seams = False
+        ui.button.side_effect = lambda label: label == "Reconstruct"
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.args[-1], 16)
+        self.assertFalse(flow.prepare.call_args.kwargs["avoid_seams"])
+
+    def test_live_activity_and_cleanup(self):
+        self.plugin.on_load()
+        self.addCleanup(self.plugin.on_unload)
+        flow = self.plugin.flow
+        view, doc, ui = self.plugin.CapturePanel(), Mock(), Mock()
+        view.on_mount(doc)
+        handle = doc.create_data_model.return_value.get_handle.return_value
+        view.refresh_progress()
+        handle.request_update.assert_not_called()
+        flow.started, flow.state = 10.0, "working"
+        for n, msg in enumerate(["Starting local worker · 12 × 8 = 96 (384px)",
+                                 "Preparing model images · 8 / 96", "Preparing model images · 96 / 96",
+                                 "Loading model on GPU"]):
+            flow.events.put(("progress", (10.0 + n, msg)))
+        flow.tick(self.lf)
+        view.refresh_progress()
+        handle.request_update.assert_called_once()
+        self.assertEqual(len(flow.history), 3)
+        self.assertEqual(flow.history[1], (2, "Preparing model images", "96 / 96"))
+        view.progress(ui, flow, str)
+        ui.progress_bar.assert_called_with(6 / 9, "Step 6 of 9")
+        view.on_unmount(doc)
+        self.lf.ui.remove_tick_callback.assert_called_once_with(view._callback)
+        doc.remove_data_model.assert_called_once_with("capture_bridge_progress")
 
     def test_localized_controls_and_placeholders(self):
         tr = self.plugin.panels.localization.translator("zh-TW")

@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Offline numeric checks. Run in the optional model environment."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+try:
+    import cv2
+    import numpy as np
+    from PIL import Image
+    from scipy.spatial.transform import Rotation
+except ModuleNotFoundError:
+    np = None
+else:
+    from worker import geometry, predict
+
+
+@unittest.skipIf(np is None, "Requires the isolated model environment")
+class Projection(unittest.TestCase):
+    def test_lens_footprints_and_cube_centers(self):
+        for face in geometry.faces("lens"):
+            s = geometry.EDGE / (2 * face.focal)
+            for x in (-s, s):
+                for y in (-s, s):
+                    z = (face.orientation @ [x, y, 1])[2]
+                    self.assertGreater(z if face.lens == "front" else -z, 0)
+        cube = geometry.faces("cube")
+        axes = np.array([f.orientation[:, 2] for f in cube])
+        self.assertTrue(np.allclose(axes.sum(axis=0), 0))
+        self.assertTrue(np.allclose(axes[4], [0, -1, 0]))
+        grid = geometry.sampling_grid(cube[1], 2048, 1024)
+        x, y = cv2.convertMaps(*grid, cv2.CV_32FC1)
+        self.assertAlmostEqual(x[511:513, 511:513].mean(), 1535.5, places=1)
+        self.assertAlmostEqual(y[511:513, 511:513].mean(), 511.5, places=1)
+
+    def test_capture_consensus_rejects_unrelated_poses(self):
+        local = np.array([face.orientation for face in geometry.faces("cube")])
+        centers = np.zeros((6, 3))
+        with self.assertRaisesRegex(ValueError, "Inconsistent"):
+            geometry.constrain_group(np.repeat(np.eye(3)[None], 6, axis=0), centers, local)
+        correct = Rotation.from_euler("YX", [20, 10], degrees=True).as_matrix() @ local
+        est = correct.copy()
+        est[0] = correct[2]
+        centers[0] = 100
+        rot, center = geometry.constrain_group(est, centers, local)
+        self.assertTrue(np.allclose(rot, correct))
+        self.assertTrue(np.allclose(center, 0))
+
+    def test_unprojection_colors_poses_and_depth_files(self):
+        rgb = np.zeros((2, 2, 3, 3), dtype=np.uint8)
+        rgb[:, 0, 1] = [15, 20, 25]
+        k = np.stack([np.eye(3)] * 2)
+        poses = np.stack([np.eye(4)] * 2)
+        poses[1, 0, 3] = 4
+        z = np.zeros(rgb.shape[:3])
+        z[:, 0, 1] = 2
+        z[:, 1, 1] = np.nan
+        with tempfile.TemporaryDirectory() as folder:
+            output = predict.export(Path(folder), "test", rgb, [], (poses, k, z, None))
+            points = (output / "sparse/0/points3D.txt").read_text().splitlines()
+            self.assertEqual(len(points), 2)
+            self.assertEqual(list(map(float, points[-1].split()[1:7])), [6, 0, 2, 15, 20, 25])
+            line = (output / "sparse/0/images.txt").read_text().splitlines()[2]
+            self.assertEqual(float(line.split()[5]), -4)
+            for image in (output / "images").iterdir():
+                with Image.open(output / "depths" / (image.stem + ".tiff")) as data:
+                    self.assertEqual(float(np.array(data).sum()), 2)
+
+    def test_reject_bad_confidence_shape(self):
+        rgb = np.zeros((2, 4, 4, 3), np.uint8)
+        with self.assertRaisesRegex(ValueError, "not aligned"):
+            predict.export(None, "test", rgb, [], (None, None, np.ones(rgb.shape[:3]), np.ones(4)))

@@ -9,10 +9,20 @@
 | 職責 | Capture Bridge | Studio 參照 |
 | --- | --- | --- |
 | 生命週期與介面 | `__init__.py` 在載入時註冊 `panels/main_panel.py`，卸載時移除。 | [外掛範本](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/templates.py) |
-| 模型探索 | `models.py` 串接 [FeedForward 1.3.0](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/tree/c537fd1cc013056eecde43034dd99f284b770300)，`providers.py` 尋找已載入的相容外掛。 | [能力註冊](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capabilities.py) |
+| 模型探索 | `models.py` 啟動本機程序，`providers.py` 尋找已載入的自訂外掛。 | [能力註冊](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capabilities.py) |
 | 擷取 | `bridge.py` 檢查素材，`reconstruction.py` 在背景建立資料集。播放追蹤按鈕交由 Studio 處理。 | [Capture 控制器](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/controller.py) |
 | 匯入 | `workflow.py` 從佇列讀取結果，建立新輸出目錄，並以 `min_track_length=0` 呼叫 `load_file`，保留沒有特徵軌跡的初始點。 | [Capture 資料交接](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/handoff.py) |
 | 訓練 | 確認場景代次、資料與輸出路徑一致，訓練器已就緒，設定相容且無覆寫衝突。暫停、停止與儲存由 Studio 管理。 | [訓練面板](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
+
+## 本機推論
+
+面板啟動可取消的作業。外掛先檢查權重，取樣指定範圍，再把清單傳給[獨立程序](../worker/predict.py)。[Meta LoopMapper](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/docs/api.md) 固定精修四輪，輸出相機到世界的矩陣。[Meta VGGTOmega](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/README.md) 使用官方解碼器取得世界到相機的矩陣，先反轉再分組。宿主程式讀取附時間的紀錄，透過回呼刷新面板，無需載入 Torch。
+
+透視影像依 EXIF 轉正後，中央裁切到相同的 16 像素倍數網格。以有限且大於零的 Z 深度反投影並校正 COLMAP 的半像素偏移。Omega 取點時去除低於信心值第 25 百分位的像素。分層取樣使用固定亂數種子，最多產生 16 萬個彩色初始點。[共用匯出器](../providers.py) 同時發布 PNG 訓練影像、COLMAP 文字格式的 PINHOLE 相機、無軌跡點雲、`depths/` 下的同名浮點 TIFF 與 `captures.json`。可在 Studio 選用深度監督。
+
+## 全景取景
+
+[外掛投影](../worker/geometry.py)參考 [SplatRig 的視角配置](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/src/splatrig/panorama.py)。六個 104° 視角涵蓋完整球面。MAX2 避縫模式在每顆鏡頭上取四個 80° 視角，略過地面、部分側面和上方。兩種模式均以雙倍解析度取樣、水平環繞及面積降採樣。同一時間點共用一個擷取編號，固定視角間的相對旋轉。多數姿態必須落在代表旋轉的 30° 內，再取其平均旋轉與相機中心中位數。避縫模式仍以共用中心近似，另保留鏡頭標籤。未知尺度無法直接套用實體鏡頭間距。
 
 ## 串接模型
 
@@ -60,7 +70,7 @@ demo["register"](lf)
 
 ## 選配的姿態精修
 
-[FeedForward 的尺度預設為相對值](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/backends/__init__.py#L47)，[匯出器](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/colmap.py) 會寫入文字模型。[prior-pose-refine 的輸入規格](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) 要求二進位模型、公尺尺度、按拍攝順序命名的影像與一組共用相機內參。此步驟在外掛外執行。
+本外掛匯出的文字模型採相對尺度。[prior-pose-refine 的輸入規格](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) 要求二進位模型、公尺尺度、按拍攝順序命名的影像與一組共用相機內參。此步驟在外掛外執行。
 
 1. 保留原始匯出。選用單鏡頭、有重疊與視差的影像。以已知基線或量測距離求出尺度，將相機平移及三維點乘以相同倍率。單純轉成 BIN 會保留原單位。
 2. 對已換算成公尺的副本執行以下指令。此例以一般透視鏡頭、SfM 初始點和無深度監督為條件。若只有相對尺度或使用 360° 虛擬相機組，請略過本步驟。
@@ -75,20 +85,17 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 ## 拍攝限制
 
-MAX2 目前需兩條 5888 × 1920、全範圍 8 位元 GoPro H.265 影像軌，封包時間戳必須相同。投影依實際軌道索引與 64 像素重疊區處理。內建引擎將 4096 × 2048 JPEG 轉為 2048 × 1024 H.264 中間影片。自訂引擎會收到全景照片資料夾。請人工檢查接縫。INSV 的[宿主校正流程](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/slam/recording_calibration.cpp#L359-L416) 取決於鏡頭資訊與軌道配置。
+MAX2 目前需兩條 5888 × 1920、全範圍 8 位元 GoPro H.265 影像軌，封包時間戳必須相同。投影依實際軌道索引與 64 像素重疊區處理。本機模型直接讀取 4096 × 2048 JPEG，在 `sample/capture.json` 保留原始幀號、PTS 和時間基準。Studio SLAM 才會轉成 2048 × 1024 H.264 中間影片。自訂引擎會收到全景照片資料夾。請人工檢查接縫。INSV 的[宿主校正流程](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/slam/recording_calibration.cpp#L359-L416) 取決於鏡頭資訊與軌道配置。
 
 ## 驗證
 
-本機環境為 Linux、Studio `2de8f4f49`、RTX 5070。面板內的訓練驗證均在第 12 次迭代結束，只確認資料傳遞及訓練啟動。外掛檢查模型資料表和影像是否有內容，完整解析交由 Studio。
+Linux x86-64、RTX 5070、Studio `2de8f4f49`、Python 3.12、PyTorch 2.9.1+cu128。原始檔僅保留於本機。以 PyCOLMAP 檢查相機中心、影像引用及深度圖配對。
 
-| 來源和方法 | 觀察結果 |
+| 實拍素材與其他測試 | 驗證結果 |
 | --- | --- |
-| 已知水平位移的合成牆面轉接器 | 8 個視角、8,160 點。PyCOLMAP 可讀取並確認最後一台相機的中心。 |
-| 合成相機和深度套用兩種快速設定，透過指定版本 FeedForward 匯出 | 每組 8 個視角、8 張深度圖、300,000 點。兩組皆未執行權重推論。 |
-| 私人手機掃描經 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine) 處理後匯入既有 COLMAP | 匯入 620 張影像、292,886 點。 |
-| 以原生稀疏 SLAM 處理 100 張手機照片、兩段衍生影片、已拼接全景素材和 MAX2 片段 | 各路徑均啟動訓練。透視影片分別從照片編碼及 MAX2 投影產生。 |
-| Studio Capture 播放 12 秒透視影片 | 101 筆姿態和 52 張關鍵影格。此項只測追蹤。 |
+| MAX2 原檔，LoopMap 避縫，第 1 到第 12 秒，每秒 1 組 | 面板產生 96 張 384 px 影像、96 張深度圖與 159,936 個初始點。匯入後以 60 萬點上限完成 6,000 步 MRNF。 |
+| 同一支錄影，從片頭每秒取 2 組，共 3 組 | LoopMap 與 Omega 各產生 24 個 512 px 避縫視角，命令列各完成 500 步訓練。LoopMap 另於介面完成 3,000 步。 |
+| 同一段手機透視照片序列 | LoopMap 取 24 張，Omega 取 12 張，命令列各完成 500 步。 |
+| Studio SLAM 與自訂模型 | 先前驗證涵蓋手機照片、衍生影片、已拼接全景、MAX2 和合成牆面轉接器。 |
 
-另以三組各 48 張的真實手機照片，執行 [Solv3R](https://github.com/ubc-vision/solv3r/tree/c3851d30fa5c8574352d6b2e1144b5b25143640d) 離線推論（16 輪），用手機軌跡換算公尺尺度，再透過 FeedForward 匯出器與上方選配流程精修。精修前後皆在 Studio 命令列完成每組 3,000 步 3DGS 訓練。Solv3R 僅用於外部驗證，外掛未內建此模型。
-
-外掛未附私人素材。即時感測器輸入、持續即時效能、受限模型推論、X5／X6 原始素材與最終畫質仍待驗證。
+上述測試驗證資料交接與訓練，無獨立測量真值。長影片仍須分次執行。即時相機、持續即時效能及 X5／X6 原檔尚未實測。

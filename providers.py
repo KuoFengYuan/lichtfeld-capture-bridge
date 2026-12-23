@@ -6,15 +6,18 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from .bridge import PHOTOS
+if __package__:
+    from .bridge import PHOTOS
+else:  # Standalone model process, with the plugin root on its import path.
+    from bridge import PHOTOS
 
 PREFIX = "capture_bridge.v1."
 
 
 def engines(host):
     choices = {
-        "loopmap": "LoopMap · FeedForward",
-        "omega": "VGGT-Omega · FeedForward",
+        "loopmap": "LoopMap",
+        "omega": "VGGT-Omega",
         "studio": "Studio SLAM",
     }
     for cap in host.plugins.list_capabilities():
@@ -41,7 +44,7 @@ def _vector(values, size):
     return numbers
 
 
-def write_predictions(prediction, job, cancel):
+def write_predictions(prediction, job, cancel, *, auxiliary=None):
     """Write undistorted PINHOLE views and untracked world-space RGB seeds."""
     output = job / "dataset"
     with tempfile.TemporaryDirectory(dir=job) as tmp:
@@ -86,6 +89,8 @@ def write_predictions(prediction, job, cancel):
             raise ValueError("No 3D seed points.")
         if cancel.is_set():
             raise InterruptedError("Cancelled")
+        if auxiliary is not None:
+            auxiliary(stage)
         stage.rename(output)
     return output
 

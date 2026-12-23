@@ -18,22 +18,22 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE) 採用 GPL-3.0-or-later，另有 [NVIDIA GPU 函式庫例外](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/LICENSE-EXCEPTION.txt)。該例外依宿主程式的條款適用，重新散布前請查閱原文。
 - 宿主程式將 [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/anycalib/MODEL_CARD.md)、[DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/external/da3/MODEL_CARD.md) 的程式與權重標示為 Apache-2.0。Studio SLAM 路徑關閉稠密深度，另行啟動的 Capture 影片追蹤則使用 Studio 自身設定。
-- 原始碼目錄內的選用下載工具透過 [Hugging Face Hub](https://github.com/huggingface/huggingface_hub)（1.0 以上，[Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)）取得官方權重。工具依據下方 FeedForward 的模型清單指定版本、大小與 SHA-256，不隨外掛封裝。
-- [FeedForward for LichtFeld Studio](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/tree/c537fd1cc013056eecde43034dd99f284b770300)，© 2026 Joshua Trapani (Draftmode25)，採用 GPL-3.0-or-later。選用此路徑時，由已載入的 FeedForward 背景程序執行推論、相機組擬合和 COLMAP 匯出。本包未包含 FeedForward 修改檔。
-- [FeedForward 第三方聲明](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/THIRD_PARTY_NOTICES.md) 列出各項版本和授權，包含 PyTorch、torchvision（BSD 類）、NumPy、SciPy（BSD）、Pillow（MIT-CMU）、OpenCV（Apache-2.0，另有套件聲明）、Hugging Face Hub、Safetensors（Apache-2.0）、Triton（MIT）及選用的 PyCOLMAP（核心採 BSD-3-Clause）。GPU 函式庫、驅動和套件各有條款，詳見 [CUDA EULA](https://docs.nvidia.com/cuda/eula/)。本外掛未要求安裝選用的分割套件。
+- 原始碼內的下載工具使用 [Hugging Face Hub](https://github.com/huggingface/huggingface_hub)（[Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)）。[權重版本](worker/checkpoints.py)依官方檔案的大小與 SHA-256 驗證。ZIP 不含下載工具。
+- 本機程序使用 [PyTorch](https://github.com/pytorch/pytorch/blob/v2.9.1/LICENSE) (BSD), [SciPy](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt) (BSD), [OpenCV](https://github.com/opencv/opencv/blob/4.11.0/LICENSE) (Apache-2.0), [einops](https://github.com/arogozhnikov/einops/blob/main/LICENSE) (MIT), [Safetensors](https://github.com/huggingface/safetensors/blob/main/LICENSE) (Apache-2.0)、NumPy 和 Pillow。GPU 執行環境、驅動與套件各有條款，包含 [CUDA EULA](https://docs.nvidia.com/cuda/eula/)。
+- 六面和選用的雙鏡頭取景方向參考 [KuoFengYuan 的 SplatRig](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/src/splatrig/panorama.py)（[MIT](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/LICENSE)）。Capture Bridge 自行實作重取樣、旋轉一致性檢查、深度取點與匯出。在獨立程序呼叫未修改的官方模型 API，無需其他外掛。
 
 ## 研究模型
 
 | 項目 | 原始碼 | 模型 | 適用條款 |
 | --- | --- | --- | --- |
 | Meta VGGT-Omega | [程式授權](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/LICENSE) | [權重條款](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/LICENSE.txt) | FAIR 非商業研究授權 v1 及可接受使用政策 |
-| Meta LoopMap | [程式授權](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE) | [權重條款](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/LICENSE) | FAIR 非商業研究授權 v1 及可接受使用政策 |
-| DINOv3 | [DINOv3 授權](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) | [FeedForward 所附條款](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/LICENSES/DINOv3-License.txt) | 適用時須遵守獨立的編碼器條款及署名規定 |
+| Meta LoopMap | [程式授權](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/LICENSE) | [權重條款](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/LICENSE) | FAIR 非商業研究授權 v1 及可接受使用政策 |
+| DINOv3 | [DINOv3 授權](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) | [DINOv3](https://github.com/facebookresearch/dinov3) | 適用時須遵守獨立的編碼器條款及署名規定 |
 | Solv3R（僅用於外部實驗） | [Apache-2.0](https://github.com/ubc-vision/solv3r/blob/c3851d30fa5c8574352d6b2e1144b5b25143640d/LICENSE) | [NVIDIA 授權第 3.3 節](https://github.com/ubc-vision/solv3r/blob/c3851d30fa5c8574352d6b2e1144b5b25143640d/LICENSES/NVIDIA-LICENSE.txt) | 權重及其衍生物限非商業研究與評估。外掛未內建此模型。 |
 
 ### LoopMap 與 VGGT-Omega 的使用範圍
 
-請按所選模型分別申請存取權，並閱讀當下的授權協議。取得下載權限後仍須遵守 [FAIR 授權及可接受使用政策](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/c537fd1cc013056eecde43034dd99f284b770300/LICENSES/FAIR-Noncommercial-Research-License-v1.txt)。本版依 FeedForward 鎖定的版本列出權重條款，未下載或獨立驗證受限權重。
+兩款模型須分別申請並閱讀適用的 [FAIR 授權及可接受使用政策](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/LICENSE)。本機測試使用兩款已通過驗證的權重。
 
 | 情境 | 適用條款與實務注意事項 |
 | --- | --- |
@@ -48,6 +48,6 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 
 [FFmpeg](https://ffmpeg.org/legal.html) 一般採用 LGPL-2.1-or-later。啟用 libx264 等 GPL 元件會影響執行檔的適用條款，請用 `ffmpeg -L` 和 `ffmpeg -buildconf` 核對。測試的 Vulkan 濾鏡來自 [FFmpeg 原始碼](https://github.com/FFmpeg/FFmpeg/tree/dfcf3ed575c58cecdbe01bdc9c3f96dc5d77c734)。外部編碼器、編解碼專利和相機軟體各有不同條件。
 
-[COLMAP](https://colmap.github.io/format.html) 定義資料集格式。選用的合成素材產生器使用 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)（BSD）與 [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE)（MIT-CMU）。
+[COLMAP](https://colmap.github.io/format.html) 定義資料集格式。投影、匯出與選用的合成素材產生器使用 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)（BSD）與 [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE)（MIT-CMU）。
 
 GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或自動操作這些軟體。操作參考 [Insta360 X5 格式](https://onlinemanual.insta360.com/x5/en-us/operating-tutorials/storage/fileformat) 和 [X6 檔案傳輸說明](https://onlinemanual.insta360.com/x6/en-us/camera/file-transfer-footage-management/connecting-to-studio-and-transferring-files)。僅處理有權使用的素材。未獲授權時，人物、地理資訊、重建輸出與紀錄請留在本機。
