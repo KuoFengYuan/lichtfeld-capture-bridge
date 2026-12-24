@@ -55,9 +55,9 @@
 
 ## 重建案例
 
-![走廊片段，依序呈現 LoopMap 相機軌跡、GPU 姿態精修與訓練完成的 3DGS 場景漫遊](docs/media/corridor-881.webp)
+![先呈現 LoopMap 相機軌跡與 GPU 姿態精修，再從入口沿走廊走進辦公區，展示訓練完成的 3DGS 場景](docs/media/corridor-881.webp)
 
-**走廊片段** · 881 張實拍照片 · 32 個重疊批次 · 保留全部 881 個視角
+**走廊漫遊** · 881 張實拍照片 · 32 個重疊批次 · 保留全部 881 個視角
 
 **訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
 

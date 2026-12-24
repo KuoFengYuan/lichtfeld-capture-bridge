@@ -55,9 +55,9 @@ The following sampling settings apply to LoopMap and VGGT-Omega.
 
 ## Reconstruction examples
 
-![A corridor excerpt showing the LoopMap camera path, GPU pose refinement and a flythrough of the trained 3DGS scene](docs/media/corridor-881.webp)
+![LoopMap camera poses and GPU refinement, followed by a 3DGS walkthrough from the entrance down the corridor and into the office](docs/media/corridor-881.webp)
 
-**Corridor excerpt** · 881 photos · 32 overlapping batches · 881 registered views
+**Corridor walkthrough** · 881 photos · 32 overlapping batches · 881 registered views
 
 **Training hardware** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
 

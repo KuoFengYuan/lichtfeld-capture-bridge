@@ -60,7 +60,7 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 
 ## 走廊
 
-專案擁有者提供 881 張非公開室內實拍照片。README 僅展示 16 秒的走廊渲染片段，依 [LoopMap 條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型) 限非商業研究使用。原始照片、相機檔、點雲與訓練模型皆保留在本機。
+專案擁有者提供 881 張非公開室內實拍照片。README 僅展示 26 秒的入口、走廊與辦公區漫遊動畫，依 [LoopMap 條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型) 限非商業研究使用。原始照片、相機檔、點雲與訓練模型皆保留在本機。
 
 - 重建 · 本機版本以 [Capture Bridge v0.2.0](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/2f1baeb4aa24db9cb6a8f1a9aca07665b8420b39)（GPL-3.0-or-later）搭配 [Meta LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)，並為 [COLMAP 6b5b1a85](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2)（BSD）加入 CUDA 自動選擇與 CPU 回退機制。prior-pose-refine 與另一組 RoMa v2 對照實驗的來源見[選用強化功能](THIRD_PARTY_NOTICES.zh-TW.md#選用強化功能)。
 - 訓練與呈現 · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9)（GPL-3.0-or-later）負責訓練。動畫先呈現部分 LoopMap 重建點與相機姿態，再由 [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059)（Apache-2.0）沿自訂路徑渲染場景，使用 FFmpeg 6.1.1 編碼。

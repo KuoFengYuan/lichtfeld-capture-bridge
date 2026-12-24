@@ -60,7 +60,7 @@ GoPro Player and Insta360 Studio are vendor products under their respective term
 
 ## Corridor
 
-The project owner provided 881 private indoor photos. The README shows a 16-second render of one corridor for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The source photos, camera files, point clouds and trained models stay local.
+The project owner provided 881 private indoor photos. The README shows a 26-second render of the entrance, corridor and office for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The source photos, camera files, point clouds and trained models stay local.
 
 - Reconstruction · A local build of [Capture Bridge v0.2.0](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/2f1baeb4aa24db9cb6a8f1a9aca07665b8420b39) (GPL-3.0-or-later) used [Meta LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05) and added automatic CUDA selection and CPU fallback for [COLMAP 6b5b1a85](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2) (BSD). See [optional enhancements](THIRD_PARTY_NOTICES.md#optional-enhancements) for prior-pose-refine and the separate RoMa v2 comparison.
 - Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later) trained the scene. The preview shows selected LoopMap points and camera poses followed by a custom flythrough rendered with [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0) and encoded with FFmpeg 6.1.1.
