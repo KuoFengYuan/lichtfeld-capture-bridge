@@ -55,13 +55,13 @@ The following sampling settings apply to LoopMap and VGGT-Omega.
 
 ## Reconstruction examples
 
-![LoopMap camera poses and GPU refinement, followed by a 3DGS walkthrough from the entrance down the corridor and into the office](docs/media/corridor-881.webp)
+![LoopMap, Pose refinement and 3DGS with a progress bar for each stage of the corridor walkthrough](docs/media/corridor-881.webp)
 
 **Corridor walkthrough** · 881 photos · 32 overlapping batches · 881 registered views
 
 **Training hardware** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
 
-LoopMap ≈ 513.5 s · GPU pose refinement 258.9 s · 3DGS training and saving 152.3 s · Total ≈ 15 min 25 s
+LoopMap ≈ 513.5 s · Pose refinement (GPU) 258.9 s · 3DGS training and saving 152.3 s · Total ≈ 15 min 25 s
 
 **PSNR** · **29.80 dB** on 111 views held out of 3DGS training, up from 26.45 dB with LoopMap alone at the same resolution. The animation model scored 29.99 dB on its 881 training views. All runs used geometry estimated from all 881 photos. [Evaluation method and timings](docs/design.md#corridor)
 
