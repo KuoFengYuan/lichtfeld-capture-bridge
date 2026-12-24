@@ -33,7 +33,7 @@ These defaults apply to a fresh Capture Bridge panel. Controls change with the s
 | **Engine** | **LoopMap** | LoopMap runs four passes per batch. **VGGT-Omega** runs one and estimates depth confidence. **Studio SLAM** uses Studio's tracker. Installed providers may add choices. |
 | **Research use** | Unchecked | Confirm only after reviewing the selected model's terms. Each local research model requires its own confirmation. |
 | **Checkpoint** | Empty | Leave blank for the installed weights. To override them, select the verified weight file for the chosen model. |
-| **Enhancement** | **Off** | Use **Off** for a first pass. **RoMa v2 seeds** adds verified points while keeping the cameras fixed. **Pose refinement** adjusts cameras and merges points using COLMAP. It needs at least three overlapping views from one lens and is available for ordinary photos and video. |
+| **Enhancement** | **Off** | Use **Off** for a first pass. **RoMa v2 seeds** adds verified points while keeping the cameras fixed. **Pose refinement** prepares up to four high-resolution images at once, then adjusts cameras and merges points using COLMAP. It needs at least three overlapping views from one lens and is available for ordinary photos and video. |
 
 The following sampling settings apply to LoopMap and VGGT-Omega.
 

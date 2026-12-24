@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import time
 
 
@@ -53,7 +54,6 @@ def refine(job, python, helper, cancel, status, run_command):
     output = photos.parent / "sparse" / "0"
     prior.mkdir(parents=True)
     work.mkdir(parents=True)
-    photos.mkdir(parents=True)
     output.mkdir(parents=True)
     db = work / "database.db"
     tools = [python, "-I", "-B", helper]
@@ -97,7 +97,9 @@ def refine(job, python, helper, cancel, status, run_command):
     status("Preparing the pose prior")
     stage("convert", colmap, "model_converter", "--input_path", job / "dataset/sparse/0",
           "--output_path", prior, "--output_type", "BIN")
-    stage("photos", *local, "photos", job)
+    # The parent owns the staging directory even if cancellation kills the worker.
+    with tempfile.TemporaryDirectory(dir=job) as scratch:
+        stage("photos", *local, "photos", job, scratch)
     stage("centers", *tools, "export-centers", "--prior", prior, "--out", work / "centers.txt")
     stage("extract", colmap, "feature_extractor", "--database_path", db, "--image_path", photos,
           "--ImageReader.camera_model", "OPENCV", "--ImageReader.single_camera", 1,
@@ -140,8 +142,49 @@ def refine(job, python, helper, cancel, status, run_command):
         raise ValueError("Refinement did not retain the full capture.")
 
 
-def prepare_photos(job):
+def _save_photo(source, path, size):
     from PIL import Image, ImageOps
+
+    with Image.open(source) as image:
+        photo = ImageOps.exif_transpose(image).convert("RGB")
+    pixels = ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS)
+    # Rebuild from pixels to keep EXIF and other source metadata out of the PNG.
+    Image.frombytes("RGB", size, pixels.tobytes()).save(path, compress_level=1)
+
+
+def write_photos(tasks, scratch, destination, report):
+    """Bind names and sizes before dispatch. Publish only a complete image set."""
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    stage = scratch / "images"
+    stage.mkdir()
+    total = len(tasks)
+    workers = min(4, os.cpu_count() or 1, total)
+    remaining = iter(tasks)
+    pending = set()
+    completed = 0
+    report(f"Preparing high-resolution photos · 0 / {total}")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while completed < total:
+            # Bound outstanding work so a bad input stops a long sequence promptly.
+            while len(pending) < workers:
+                task = next(remaining, None)
+                if task is None:
+                    break
+                source, name, size = task
+                pending.add(pool.submit(_save_photo, source, stage / name, size))
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                future.result()
+            completed += len(done)
+            if completed < total:
+                report(f"Preparing high-resolution photos · {completed} / {total}")
+    stage.rename(destination)
+    report(f"Preparing high-resolution photos · {total} / {total}")
+
+
+def prepare_photos(job, scratch):
+    from PIL import Image
 
     spec = json.loads((job / "request.json").read_text(encoding="utf-8"))
     if spec["layout"] != "perspective" or len(spec["images"]) < 3:
@@ -151,12 +194,13 @@ def prepare_photos(job):
     with Image.open(spec["images"][0]) as image:
         scale = min(max(image.size), 1536) / max(width, height)
     size = round(width * scale), round(height * scale)
-    for i, source in enumerate(spec["images"], 1):
-        with Image.open(source) as image:
-            photo = ImageOps.exif_transpose(image).convert("RGB")
-        pixels = ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS)
-        Image.frombytes("RGB", size, pixels.tobytes()).save(
-            job / "refined/dataset/images" / f"view_{i:06d}.png", compress_level=1)
+    tasks = [(source, f"view_{i:06d}.png", size) for i, source in enumerate(spec["images"], 1)]
+    start = time.monotonic()
+
+    def report(message):
+        print(f"[bridge] {time.monotonic() - start:.2f}s {message}", flush=True)
+
+    write_photos(tasks, scratch, job / "refined/dataset/images", report)
 
 
 def select_pairs(job, helper):
@@ -218,7 +262,7 @@ def select_pairs(job, helper):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1] == "photos":
-        prepare_photos(Path(sys.argv[2]))
+        prepare_photos(Path(sys.argv[2]), Path(sys.argv[3]))
     elif sys.argv[1] == "pairs":
         select_pairs(Path(sys.argv[2]), Path(sys.argv[3]))
     else:

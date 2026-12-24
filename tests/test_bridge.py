@@ -230,7 +230,9 @@ class Inputs(unittest.TestCase):
                         self.assertIn(str(helper), commands["merge.log"])
                     else:
                         expected = external if route == "override" else fallback
-                        self.assertEqual(commands["enhancement.log"][-1], str(expected))
+                        command = commands["enhancement.log"]
+                        self.assertEqual(command[3:6], ["refine", str(job), str(expected)])
+                        self.assertFalse(Path(command[6]).exists())
 
     def test_default_workspace_rejects_redirect(self):
         source = self.root / "clip.mp4"
@@ -257,7 +259,12 @@ class Inputs(unittest.TestCase):
                     if log.name == "model.log":
                         model(job / "dataset")
                     else:
-                        self.assertEqual(command[3:], [method, str(job), str(resource)])
+                        self.assertEqual(command[3:6], [method, str(job), str(resource)])
+                        if method == "refine":
+                            self.assertEqual(Path(command[6]).parent, job)
+                            self.assertTrue(Path(command[6]).is_dir())
+                        else:
+                            self.assertEqual(len(command), 6)
                         if result != "dataset":
                             model(job / result)
                 with (patch.object(models, "runtime", return_value=("python", "checkpoint")),
