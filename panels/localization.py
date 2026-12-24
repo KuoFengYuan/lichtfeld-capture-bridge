@@ -37,6 +37,7 @@ _ZH_TW = {
     "Rebuilds SfM points from 3+ overlapping views of one lens.": "以同一鏡頭的三張以上重疊影像重建 SfM 點雲。",
     "Experimental. Adds verified points and keeps camera poses fixed.": "實驗功能。固定相機姿態，只加入通過檢查的點。",
     "Preparing the pose prior": "準備相機姿態先驗",
+    "Preparing high-resolution photos": "正在準備高解析照片",
     "Refining poses and triangulating points": "精修相機姿態並三角化點雲",
     "Checking feature support": "檢查各視角的特徵配對",
     "Loading RoMa v2": "正在載入 RoMa v2",

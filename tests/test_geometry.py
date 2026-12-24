@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Offline numeric checks. Run in the optional model environment."""
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,16 +9,43 @@ import unittest
 try:
     import cv2
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageOps
     from scipy.spatial.transform import Rotation
 except ModuleNotFoundError:
     np = None
 else:
-    from worker import enhance, geometry, predict
+    from worker import enhance, geometry, native_refine, predict
 
 
 @unittest.skipIf(np is None, "Requires the isolated model environment")
 class Projection(unittest.TestCase):
+    def test_refinement_preserves_exif_orientation_crop_and_view_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = Path(folder)
+            (job / "dataset/images").mkdir(parents=True)
+            (job / "refined/dataset").mkdir(parents=True)
+            Image.new("RGB", (32, 24)).save(job / "dataset/images/view_000001.png")
+            paths = []
+            for i, name in enumerate(("z", "a", "b")):
+                src = job / f"{name}.jpg"
+                image = Image.new("RGB", (80, 48), (i * 80, 30, 10))
+                image.paste((0, 200, 100), (0, 0, 40, 48))
+                exif = image.getexif()
+                exif[274] = 6
+                exif[270] = "original"
+                image.save(src, exif=exif)
+                paths.append(str(src))
+            (job / "request.json").write_text(json.dumps(dict(layout="perspective", images=paths)))
+            with tempfile.TemporaryDirectory(dir=job) as scratch:
+                native_refine.prepare_photos(job, Path(scratch))
+            for i, source in enumerate(paths, 1):
+                with Image.open(source) as raw:
+                    expected = ImageOps.fit(ImageOps.exif_transpose(raw).convert("RGB"),
+                                            (80, 60), method=Image.Resampling.LANCZOS)
+                with Image.open(job / "refined/dataset/images" / f"view_{i:06d}.png") as result:
+                    self.assertFalse(result.getexif())
+                    np.testing.assert_array_equal(result, expected)
+
     def test_mapped_photos_match_regular_preparation_in_input_order(self):
         with tempfile.TemporaryDirectory() as folder:
             paths = [Path(folder) / f"{n}.png" for n in (2, 10, 11)]

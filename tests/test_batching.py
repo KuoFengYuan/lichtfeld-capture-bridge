@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -283,6 +284,47 @@ class Batching(unittest.TestCase):
 
 
 class NativeRefine(unittest.TestCase):
+    def test_photo_writes_are_bounded_and_published_together(self):
+        from worker import native_refine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            target = scratch / "published"
+            tasks = [(i, f"view_{i:06d}.png", (12, 8)) for i in range(1, 12)]
+            progress = []
+            barrier = threading.Barrier(4, timeout=5)
+            writers = set()
+
+            def save(index, path, size):
+                self.assertFalse(target.exists())
+                writers.add(threading.get_ident())
+                if index <= 4:
+                    barrier.wait()
+                path.write_text(str(index))
+
+            with (patch.object(native_refine.os, "cpu_count", return_value=16),
+                  patch.object(native_refine, "_save_photo", save)):
+                native_refine.write_photos(tasks, scratch, target, progress.append)
+            self.assertEqual(len(writers), 4)
+            self.assertEqual([int(p.read_text()) for p in sorted(target.iterdir())], list(range(1, 12)))
+            counts = [int(message.split(" · ")[1].split()[0]) for message in progress]
+            self.assertEqual(counts, sorted(set(counts)))
+            self.assertEqual((counts[0], counts[-1]), (0, 11))
+
+    def test_photo_failure_stops_submission_without_publishing(self):
+        from worker import native_refine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            target = scratch / "published"
+            tasks = [(i, f"{i}.png", (12, 8)) for i in range(10)]
+            with (patch.object(native_refine.os, "cpu_count", return_value=1),
+                  patch.object(native_refine, "_save_photo", side_effect=OSError("decode")) as save):
+                with self.assertRaisesRegex(OSError, "decode"):
+                    native_refine.write_photos(tasks, scratch, target, Mock())
+            save.assert_called_once()
+            self.assertFalse(target.exists())
+
     def simulate(self, *, build="with CUDA", mode="auto", visible="0", fail=None):
         from worker import native_refine
 
@@ -355,3 +397,10 @@ class NativeRefine(unittest.TestCase):
                     self.simulate(fail=("matching", message, error))
                 self.assertEqual(len(self.commands["matching"]), 1)
                 self.assertNotIn("init", self.commands)
+
+    def test_cancel_during_photo_preparation_removes_scratch(self):
+        with self.assertRaises(InterruptedError):
+            self.simulate(fail=("photos", "Interrupted", InterruptedError))
+        self.assertFalse(Path(self.commands["photos"][0][-1]).exists())
+        self.assertFalse((self.job / "refined/dataset/images").exists())
+        self.assertNotIn("extract", self.commands)

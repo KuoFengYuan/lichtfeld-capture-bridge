@@ -14,20 +14,21 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from worker.checkpoints import verify
+from worker.native_refine import write_photos
 from worker.predict import report
 
 DINO = "facebookresearch_dinov3_adc254450203739c8149213a7a69d8d905b4fcfa"
 ROMA_SHA = "3516ccdbbd8eb89d50dfc0bc4562ccdcc2c60b7908e1819d5aae0cbe1bf979bc"
 
 
-def refine(job, executable):
+def refine(job, executable, scratch):
     """Prepare a single-lens binary prior and retain the higher-resolution photographs."""
     import pycolmap
 
@@ -36,26 +37,26 @@ def refine(job, executable):
         raise ValueError("Pose refinement needs three or more single-lens views.")
     report("Preparing the pose prior")
     prior = job / "prior"
-    (prior / "images").mkdir(parents=True)
     (prior / "sparse/0").mkdir(parents=True)
     model = pycolmap.Reconstruction(job / "dataset/sparse/0")
     centers = []
+    tasks = []
     for i, path in enumerate(spec["images"], 1):
         view = model.images[i]
         centers.append(view.projection_center())
+        # Only the coordinator reads or changes COLMAP objects.
         with Image.open(path) as file:
-            rgb = ImageOps.exif_transpose(file).convert("RGB")
+            ratio = min(1536, max(file.size)) / spec["edge"]
         camera = view.camera
-        ratio = min(1536, max(rgb.size)) / spec["edge"]
         w, h = round(camera.width * ratio), round(camera.height * ratio)
         camera.rescale(w, h)
-        pixels = ImageOps.fit(rgb, (w, h), method=Image.Resampling.LANCZOS)
-        Image.frombytes("RGB", (w, h), pixels.tobytes()).save(prior / "images" / view.name, compress_level=1)
+        tasks.append((path, view.name, (w, h)))
     # Only the inlier threshold uses distance. Scale it to the input instead of assuming metres.
     steps = np.linalg.norm(np.diff(centers, axis=0), axis=1)
     if not np.any(steps > 1e-8):
         raise ValueError("Pose refinement requires camera translation.")
     threshold = .3 * np.median(steps[steps > 1e-8])
+    write_photos(tasks, scratch, prior / "images", report)
     model.write(prior / "sparse/0")
     report("Refining poses and triangulating points")
     os.execv(executable, [executable, str(prior), str(job / "refined"), "--camera-model", "OPENCV",
@@ -209,9 +210,9 @@ def supplement(job, weights):
 
 
 if __name__ == "__main__":
-    method, job, resource = sys.argv[1:]
+    method, job, resource = sys.argv[1:4]
     if method == "refine":
-        refine(Path(job), resource)
+        refine(Path(job), resource, Path(sys.argv[4]))
     elif method == "roma":
         supplement(Path(job), Path(resource))
     else:

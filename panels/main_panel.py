@@ -138,7 +138,8 @@ class CapturePanel(lf.ui.Panel):
                 step = STEPS[6]
             elif title == "Saved images and depth maps":
                 step = STEPS[7]
-            elif title in ("Preparing the pose prior", "Refining poses and triangulating points",
+            elif title in ("Preparing the pose prior", "Preparing high-resolution photos",
+                           "Refining poses and triangulating points",
                            "Extracting features", "Selecting overlapping views", "Matching features",
                            "Merging point clouds", "Checking feature support", "Loading RoMa v2", "RoMa matching", "RoMa extra points"):
                 step = STEPS[7]

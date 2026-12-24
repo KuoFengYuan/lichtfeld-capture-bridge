@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import tempfile
 
 from . import bridge
 from .worker.checkpoints import MODELS, verify
@@ -115,10 +116,13 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
         result = job / "refined/dataset"
     elif resource is not None:
         command = [python, "-I", str(script.with_name("enhance.py")), enhancement, str(job), str(resource)]
-        run_command(command, job / "enhancement.log", cancel, status=status)
         if enhancement == "refine":
+            with tempfile.TemporaryDirectory(dir=job) as scratch:
+                run_command([*command, scratch], job / "enhancement.log", cancel, status=status)
             result = job / "refined/dataset"
-        elif (job / "supplemented").is_dir():
-            result = job / "supplemented"
+        else:
+            run_command(command, job / "enhancement.log", cancel, status=status)
+            if (job / "supplemented").is_dir():
+                result = job / "supplemented"
     status("Validating COLMAP dataset")
     return result

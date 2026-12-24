@@ -13,6 +13,9 @@ def _advance():
     # Studio can hide the tab while a reconstruction is running.
     if flow is not None and flow.busy:
         flow.tick(lf)
+        if flow.state == "working":
+            # Keep polling worker progress when the panel is hidden and Studio is idle.
+            lf.ui.request_redraw(CapturePanel.update_interval_ms / 1000)
 
 
 def on_load():

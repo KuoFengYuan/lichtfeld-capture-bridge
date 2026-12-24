@@ -83,6 +83,8 @@ demo["register"](lf)
 
 The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and [COLMAP with automatic CUDA selection](setup.md#install-colmap). It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
 
+Both refinement paths [prepare training images](../worker/native_refine.py) in the isolated worker using up to four CPU threads. Filenames and crop sizes are assigned in input order. The panel counts completed photos. COLMAP sees the image folder only once all PNGs are ready. Cancellation removes the temporary files.
+
 ### External executable
 
 The **Pose refinement** option runs [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) with one OPENCV calibration and fresh SfM points. The alignment tolerance is 30% of the median nonzero step between successive cameras. The result retains relative scale. For a metric workflow, use the following external steps.
@@ -132,6 +134,8 @@ One run per setting on Ubuntu 24.04, RTX 5070 12 GB, Core Ultra 7 265K and 64 GB
 Each total includes the same LoopMap run (about 513.5 s from log timestamps, with a 27.9 s monitoring gap) and excludes scoring, validation and rendering. GPU refinement includes 84.7 s measured separately for preparing the images. CUDA accelerated SIFT extraction and matching. Refinement took **28.0% less time** than the earlier CPU run (359.8 s).
 
 Of 5,328 image pairs, 4,758 retained at least 20 verified matches. All three bundle adjustments reduced cost but reached the iteration limit. The final model combined 241,229 SfM points and 159,461 LoopMap points. RoMa kept the LoopMap cameras fixed and added 84,321 points in a separate run.
+
+**Image preparation benchmark** · On the same machine, [serial preparation](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/8d8bafce071ac00b93bf3fc98b00dec12d39bc9f/worker/native_refine.py#L143-L159) took 84.15 s and four threads took **25.57 s** (3.29× faster). Both produced 881 byte-identical 1536 × 1152 PNGs. We timed one worker process per configuration, serial first, with Python 3.12.13 and Pillow 13.0.0. Disk caching may affect the comparison. The totals above retain the original serial timing.
 
 ### Validation on 111 views
 

@@ -105,6 +105,20 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(flow.prepare.call_args.args[-1], 16)
         self.assertFalse(flow.prepare.call_args.kwargs["avoid_seams"])
 
+    def test_background_preparation_schedules_progress_without_a_mounted_panel(self):
+        self.plugin.on_load()
+        self.addCleanup(self.plugin.on_unload)
+        flow = self.plugin.flow
+        flow.started, flow.state = 10.0, "working"
+        flow.events.put(("progress", (11, "Preparing high-resolution photos · 2 / 4")))
+        self.plugin._advance()
+        self.assertEqual(flow.message, "Preparing high-resolution photos · 2 / 4")
+        self.lf.ui.request_redraw.assert_called_once_with(0.25)
+        self.lf.ui.request_redraw.reset_mock()
+        flow.events.put(("failed", "Cancelled"))
+        self.plugin._advance()
+        self.lf.ui.request_redraw.assert_not_called()
+
     def test_live_activity_and_cleanup(self):
         self.plugin.on_load()
         self.addCleanup(self.plugin.on_unload)
@@ -139,6 +153,12 @@ class PanelTests(unittest.TestCase):
         ui.progress_bar.assert_called_with(7 / 9, "Step 7 of 9")
         ui.text_wrapped.assert_any_call("VGGT-Omega batch · 2 / 3 · 24 views")
         self.assertEqual(self.plugin.panels.localization.translator("zh")("VGGT-Omega batch"), "VGGT-Omega 批次")
+        flow.events.put(("progress", (16, "Preparing high-resolution photos · 4 / 24")))
+        flow.tick(self.lf)
+        ui.reset_mock()
+        view.progress(ui, flow, self.plugin.panels.localization.translator("zh-TW"))
+        self.assertEqual(ui.progress_bar.call_args.args[0], 8 / 9)
+        ui.text_wrapped.assert_any_call("正在準備高解析照片 · 4 / 24")
         view.on_unmount(doc)
         self.lf.ui.remove_tick_callback.assert_called_once_with(view._callback)
         doc.remove_data_model.assert_called_once_with("capture_bridge_progress")

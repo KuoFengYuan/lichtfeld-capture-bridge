@@ -83,6 +83,8 @@ demo["register"](lf)
 
 Linux 和 Windows 共用的精修流程呼叫 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 的外部輔助程式和[自動選擇 CUDA 的 COLMAP](setup.zh-TW.md#安裝-colmap)。每張先選六張共視影像與前後各兩張。SIFT 特徵少於 1,500 個或相機運動突變的影像，會保留較大共視範圍的 25 張候選配對。完成三輪三角測量和束調整後，再對齊相機。少於 20 筆觀測的影像沿用對齊後的原始姿態。流程合併原始點雲和 SfM 點雲，讓 Studio 在訓練時執行一次去畸變。
 
+兩種精修流程都在獨立程序中使用最多四個 CPU 執行緒[準備訓練影像](../worker/native_refine.py)，依輸入順序預先指定檔名與裁切尺寸。面板顯示已完成的張數，全部 PNG 寫入後才將影像目錄交給 COLMAP。中止時會清除暫存檔。
+
 ### 外部執行檔
 
 面板的 **姿態精修** 用 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#3-input) 做單鏡頭 OPENCV 校正，重建 SfM 點。對齊容許值設為非零相鄰位移中位數的 30%，保留相對尺度。需要公尺單位時，依下列方式在外部處理。
@@ -132,6 +134,8 @@ Linux x86-64、RTX 5070、Studio `2de8f4f49`、Python 3.12、PyTorch 2.9.1+cu128
 各組均計入同一次 LoopMap 重建，排除評分、驗證與渲染時間。監控中斷 27.9 秒，依紀錄時間估算重建約 513.5 秒。GPU 精修使用 CUDA 加速 SIFT 特徵擷取與配對，耗時已計入另外量測的 84.7 秒影像準備時間，比前次 CPU 精修的 359.8 秒 **縮短 28.0%**。
 
 5,328 對影像中有 4,758 對各保留至少 20 個通過幾何驗證的匹配。三輪束調整的代價都下降，但均達迭代上限。精修後合併 241,229 個 SfM 點與 159,461 個 LoopMap 點。另一組 RoMa 實驗固定 LoopMap 相機姿態，新增 84,321 個點。
+
+**高解析備圖實測** · 同機[依序備圖](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/8d8bafce071ac00b93bf3fc98b00dec12d39bc9f/worker/native_refine.py#L143-L159)需 84.15 秒，四個執行緒需 **25.57 秒**，速度為原本的 3.29 倍。兩組輸出的 881 張 1536 × 1152 PNG 逐位元組一致。使用 Python 3.12.13、Pillow 13.0.0，先依序再平行，各量測一次完整備圖程序。磁碟快取可能影響結果，上表總耗時保留原始依序備圖紀錄。
 
 ### 保留 111 個視角驗證
 
