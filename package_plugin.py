@@ -8,7 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parent
 PREVIEW_ROOT = "https://raw.githubusercontent.com/KuoFengYuan/lichtfeld-capture-bridge/main/"
 PREVIEWS = {
-    "docs/media/corridor-881.webp": "14ced93d056b98f27a2b5e6691f6cfcd48cd8d39e84cf6f1290f091a05bb0dfc",
+    "docs/media/corridor-881.webp": "6d3ff336c89ec33306ef42c50fc63224898ec77b38a6581cdb5e2feae62baf50",
     "docs/media/indoor-405.webp": "635a37d97e91f43a8be5155958d24d8c2a3bc7733b4d02e799ffed048c0c0564",
     "docs/media/seating-100.webp": "832761c1437cf5fa795b6605a3c5cc7d63d70059a09d7c9c90568894d207539d",
     "docs/media/wietrznia.webp": "43007b4319b09a489926faf733fb9f2b2e52ac262c980156bc87630797eaadc5",
