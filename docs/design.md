@@ -117,7 +117,7 @@ The tests establish handoff and training, with no survey ground truth. Long 360�
 
 ## Corridor
 
-[Source and software versions](../THIRD_PARTY_NOTICES.md#corridor) · LoopMap registered all 881 real 1920 × 1440 JPEGs in four sections and 32 overlapping batches. The only inputs were the photos in capture order. No camera poses, depth maps or point clouds from the capture were imported. The 26-second animation opens with estimated camera poses. The inset then tracks a virtual camera through the trained 3DGS scene, from the entrance along the corridor and through the blue door into the office.
+[Source and software versions](../THIRD_PARTY_NOTICES.md#corridor) · LoopMap registered all 881 real 1920 × 1440 JPEGs in four sections and 32 overlapping batches. The only inputs were the photos in capture order. No camera poses, depth maps or point clouds from the capture were imported. The 26-second walkthrough shows LoopMap from 0 to 3.5 s, pose refinement from 3.5 to 6 s, and 3DGS from 6 to 26 s. Each bar tracks playback within its stage. The inset follows the virtual camera down the corridor and through the blue door into the office.
 
 ### Time to train on 881 photos
 
