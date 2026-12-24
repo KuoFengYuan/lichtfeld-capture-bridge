@@ -5,9 +5,9 @@
 ## 安裝
 
 1. 更新前請關閉 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9)。需支援外掛 API v1、面板及能力註冊。
-2. 在原始碼根目錄打包。將 `dist/lichtfeld_capture_bridge.zip` 解壓到下列目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`。
+2. [下載 v0.2.1 外掛 ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.2.1/lichtfeld_capture_bridge.zip)，或從原始碼打包 `dist/lichtfeld_capture_bridge.zip`。解壓到下列外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`。
 
-| 系統 | 打包指令 | 外掛目錄 |
+| 系統 | 自行打包指令（選用） | 外掛目錄 |
 | --- | --- | --- |
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |

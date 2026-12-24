@@ -1,6 +1,6 @@
 # Capture Bridge for LichtFeld Studio
 
-[繁體中文](README.zh-TW.md) · [Setup](docs/setup.md) · [Adapters](docs/design.md) · [Licenses](THIRD_PARTY_NOTICES.md)
+[繁體中文](README.zh-TW.md) · [Release v0.2.1](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/tag/v0.2.1) · [Setup](docs/setup.md) · [Adapters](docs/design.md) · [Licenses](THIRD_PARTY_NOTICES.md)
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
