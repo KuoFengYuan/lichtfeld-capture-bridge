@@ -1,6 +1,6 @@
 # Capture Bridge for LichtFeld Studio
 
-[English](README.md) · [安裝](docs/setup.zh-TW.md) · [模型轉接器](docs/design.zh-TW.md) · [授權](THIRD_PARTY_NOTICES.zh-TW.md)
+[English](README.md) · [發行版本 v0.2.1](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/tag/v0.2.1) · [安裝](docs/setup.zh-TW.md) · [模型轉接器](docs/design.zh-TW.md) · [授權](THIRD_PARTY_NOTICES.zh-TW.md)
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 

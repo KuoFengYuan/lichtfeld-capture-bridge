@@ -5,9 +5,9 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 ## Install
 
 1. Close [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) before updating. Use a build with plugin API v1, panels and capabilities.
-2. Build in the checkout. Extract `dist/lichtfeld_capture_bridge.zip` into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it.
+2. [Download the v0.2.1 plugin ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.2.1/lichtfeld_capture_bridge.zip) or build `dist/lichtfeld_capture_bridge.zip` from source. Extract the ZIP into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it.
 
-| System | Build | Plugins folder |
+| System | Optional source build | Plugins folder |
 | --- | --- | --- |
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
