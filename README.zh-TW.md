@@ -55,6 +55,18 @@
 
 ## 重建案例
 
+![走廊片段，依序呈現 LoopMap 相機軌跡、GPU 姿態精修與訓練完成的 3DGS 場景漫遊](docs/media/corridor-881.webp)
+
+**走廊片段** · 881 張實拍照片 · 32 個重疊批次 · 保留全部 881 個視角
+
+**訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
+
+LoopMap 約 513.5 秒 · GPU 姿態精修 258.9 秒 · 3DGS 訓練與存檔 152.3 秒 · 合計約 15 分 25 秒
+
+**PSNR** · 3DGS 訓練保留 111 張做驗證。同解析度下，GPU 精修後平均為 **29.80 dB**，單用 LoopMap 為 26.45 dB。動畫模型在全部 881 張訓練影像上平均為 29.99 dB。各組皆用全部 881 張照片估算相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#走廊)
+
+---
+
 ![室內實拍重建，依序展示 LoopMap 相機軌跡、精修後的點雲與 3DGS 室內場景](docs/media/indoor-405.webp)
 
 **室內掃描** · 405 張實拍照片 · 7 個重疊批次 · 保留全部 405 個視角
@@ -64,6 +76,18 @@
 LoopMap 166.4 秒 · 3DGS 訓練 137.5 秒 · 不含 CPU 姿態精修時間
 
 **PSNR** · 另一次 3DGS 訓練保留 51 張做驗證，平均 **32.26 dB**。動畫模型使用全部 405 張訓練，在這些影像上平均為 33.36 dB。兩次都沿用全部照片估算的相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#室內掃描)
+
+---
+
+![座椅區實拍重建，依序展示 LoopMap 相機軌跡、精修後的點雲與訓練完成的 3DGS 場景](docs/media/seating-100.webp)
+
+**座椅區** · 100 張實拍照片 · 3 個重疊批次 · 保留全部 100 個視角
+
+**訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
+
+LoopMap 57.1 秒 · CPU 姿態精修 31.8 秒 · 3DGS 訓練與存檔 165.2 秒
+
+**PSNR** · 另以相同解析度訓練兩組 3DGS，保留 13 張做驗證，精修後平均從 27.70 提升至 **34.07 dB**。動畫模型在全部 100 張訓練影像上平均為 36.70 dB。各組皆用全部 100 張照片估算相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#座椅區)
 
 ---
 
@@ -97,7 +121,7 @@ Capture Bridge 直接在本機執行官方模型。完整全景使用六個重�
 | [LoopMap、VGGT-Omega](docs/setup.zh-TW.md#本機模型) | 從影像重建 | 估算相機位置、朝向與深度，產生彩色點雲。兩款模型都能自動分批拼接一般照片與影片影格。 |
 | Studio SLAM | 不想下載 Meta 權重時 | 追蹤相機並建立稀疏點雲。 |
 | [prior-pose-refine](docs/setup.zh-TW.md#姿態精修) | 照片或影片選「姿態精修」 | 依相機位置和共視點篩選影像對，精修後合併原始點雲與新點。 |
-| [COLMAP 4.x 命令列工具](docs/setup.zh-TW.md#安裝-colmap) | 搭配 prior-pose-refine | 匹配影像特徵，從多個視角計算 3D 點，再一起調整相機和點的位置。CPU 版即可。 |
+| [COLMAP 4.x 命令列工具](docs/setup.zh-TW.md#安裝-colmap) | 搭配 prior-pose-refine | 匹配影像特徵，從多個視角計算 3D 點，再一起調整相機和點的位置。自動使用可用的 CUDA，也支援 CPU 回退。 |
 | [RoMa v2 補點](docs/setup.zh-TW.md#重建強化) | 想保留原相機姿態 | PyCOLMAP 讀取相機姿態，RoMa 配對影像。只加入通過幾何檢查的點。 |
 | COLMAP 資料集 → 檢查資料集 | 已有重建結果 | 檢查含 `images/` 和 `sparse/0/` 的資料夾，無須安裝 COLMAP。 |
 | 影片 → 在 Studio Capture 追蹤影片 | 想邊播放邊看追蹤結果 | 播放錄影並更新相機姿態和點雲。尚未支援即時攝影機。 |

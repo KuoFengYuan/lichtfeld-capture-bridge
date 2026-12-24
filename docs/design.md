@@ -81,7 +81,7 @@ demo["register"](lf)
 
 ## Optional pose refinement
 
-The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and CPU COLMAP. It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
+The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and [COLMAP with automatic CUDA selection](setup.md#install-colmap). It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
 
 ### External executable
 
@@ -115,6 +115,36 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 
 The tests establish handoff and training, with no survey ground truth. Long 360° recordings may require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
 
+## Corridor
+
+[Source and software versions](../THIRD_PARTY_NOTICES.md#corridor) · LoopMap registered all 881 real 1920 × 1440 JPEGs in four sections and 32 overlapping batches. The only inputs were the photos in capture order. No camera poses, depth maps or point clouds from the capture were imported. The animation shows one corridor from the full reconstruction.
+
+### Time to train on 881 photos
+
+One run per setting on Ubuntu 24.04, RTX 5070 12 GB, Core Ultra 7 265K and 64 GB RAM. Studio used MRNF for 15,000 steps with a 1.4 million Gaussian cap, seed 42, undistortion on and calibration correction off.
+
+| Pipeline | Training size | Enhancement | Train + save | Est. total |
+| --- | ---: | ---: | ---: | ---: |
+| LoopMap | 384 × 288 | — | 44.3 s | 557.8 s |
+| LoopMap + GPU pose refinement | 1536 × 1152 | 258.9 s | 152.3 s | **924.7 s** |
+| LoopMap + RoMa v2 | 384 × 288 | 150.6 s | 46.6 s | 710.7 s |
+
+Each total includes the same LoopMap run (about 513.5 s from log timestamps, with a 27.9 s monitoring gap) and excludes scoring, validation and rendering. GPU refinement includes 84.7 s measured separately for preparing the images. CUDA accelerated SIFT extraction and matching. Refinement took **28.0% less time** than the earlier CPU run (359.8 s).
+
+Of 5,328 image pairs, 4,758 retained at least 20 verified matches. All three bundle adjustments reduced cost but reached the iteration limit. The final model combined 241,229 SfM points and 159,461 LoopMap points. RoMa kept the LoopMap cameras fixed and added 84,321 points in a separate run.
+
+### Validation on 111 views
+
+We trained three separate models at 1536 × 1152 on the same 770 images, holding out every eighth image starting with the first. All 881 images informed geometry. We excluded the held-out views from 3DGS training and initial point colors. The two runs without refinement scaled the LoopMap intrinsics by four.
+
+| Pipeline | Mean PSNR | Gain over LoopMap | Views improved |
+| --- | ---: | ---: | ---: |
+| LoopMap | 26.45 dB | — | — |
+| LoopMap + GPU pose refinement | **29.80 dB** | **+3.35 dB** | 109 / 111 |
+| LoopMap + RoMa v2 | 26.48 dB | +0.02 dB | 62 / 111 |
+
+We averaged per-view RGB8 PSNR on identical 1408 × 1024 center crops to avoid undistortion borders. Gains use unrounded scores. CPU refinement scored 29.74 dB on the same views. The 0.06 dB difference is too small to establish a quality advantage from one run. The animation model's 29.99 dB is a separate score on valid pixels across all 881 training views in the original lens projection.
+
 ## Indoor scan
 
 [Capture Bridge 75aba0b](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/75aba0bc3d945e172098a58a5bdb08825a8bcc24) processed 405 real photos of one room in capture order. We timed one reconstruction with an empty batch cache and one training run on all 405 views.
@@ -146,6 +176,28 @@ Both runs used the same refined cameras and initial point cloud, which came from
 The input photos were 1920 × 1440. Studio trained on the refined 1536 × 1152 dataset with MRNF, 15,000 steps, a 1.4 million Gaussian cap, seed 42, and **Undistort** enabled. Studio mapped each render back to the original lens projection and scored valid pixels at 1536 × 1152. On average, 98.74% of each image was valid. The table averages the per-image scores in dB. Both evaluations used `--eval-space distorted` and `--no-calibration-correction`. The validation run used `--eval --test-every 8`. The animation model was evaluated after training with `eval --eval-all`.
 
 The 137.5 s training time belongs to the 405-view run. It excludes both PSNR evaluations and the separate validation run.
+
+## Seating area
+
+[Source and software versions](../THIRD_PARTY_NOTICES.md#seating-area) · 100 real 1920 × 1440 photos, in capture order. One uncached LoopMap run processed three overlapping batches of 96 views and registered all 100 cameras. CPU pose refinement matched 522 pairs, ran three rounds of triangulation and bundle adjustment, and added 25,312 SfM points to 160,000 LoopMap points. The animation follows the refined 100-view model.
+
+### Time to a saved model
+
+One run per setting on Ubuntu 24.04, RTX 5070 12 GB, Core Ultra 7 265K and 64 GB RAM. Studio used MRNF, 15,000 steps, 1,400,000 Gaussians, seed 42 and undistortion. Calibration correction was off. The 15,000-step budget matches the indoor scan and ends before MRNF’s default refinement cutoff.
+
+| All 100 training views | Input size | Train + save | Total time | Training PSNR |
+| --- | ---: | ---: | ---: | ---: |
+| LoopMap | 384 × 288 | 46.42 s | **103.52 s** | 34.65 dB |
+| LoopMap with rescaled intrinsics | 1536 × 1152 | 151.44 s | — | 32.61 dB |
+| LoopMap + pose refinement | 1536 × 1152 | 165.20 s | **254.09 s** | 36.70 dB |
+
+Both totals include the same 57.10 s LoopMap reconstruction. The refined run added 31.79 s for image preparation and CPU refinement, plus 118.78 s of additional training and saving at 16 times the pixel count. The middle row reuses the prepared higher-resolution photos with the original LoopMap poses and points, so only training and saving were timed. Each model was scored separately with `eval --eval-all` in distorted image space. Timings exclude evaluation, validation runs and video rendering.
+
+### Matched validation
+
+We trained two more models on the same 87 photos at 1536 × 1152, holding out every eighth image starting with the first. The LoopMap control scaled its intrinsics by four. Both runs retained 139,200 LoopMap seeds from training views. Refinement also used 25,214 SfM points observed and recolored from at least two training views.
+
+We averaged per-view RGB8 PSNR on identical 1408 × 1024 center crops to avoid undistortion borders. At 15,000 steps, the mean rose from **27.70 to 34.07 dB** (+6.37 dB). All 13 views improved. All 100 photos informed geometry. This comparison measures the combined effect of poses, lens calibration and initial points on rendering quality in one scene. It cannot establish physical camera accuracy.
 
 ## Wietrznia
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run the external prior-pose-refine helper and CPU COLMAP without Bash on Linux and Windows.
+"""Run the external prior-pose-refine helper and COLMAP without Bash on Linux and Windows.
 
 Stage order follows KuoFengYuan/prior-pose-refine b4529a7 (MIT). The bridge
 selects extra pairs for difficult views and leaves undistortion to Studio.
@@ -7,10 +7,39 @@ Only the two script entry points import image or numeric dependencies.
 """
 
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
 import time
+
+
+def _cuda_enabled(colmap, work, cancel, run_command):
+    """Probe the actual CLI on PATH, independently of the model worker's CUDA build."""
+    mode = os.environ.get("CAPTURE_BRIDGE_REFINE_DEVICE", "auto").strip().lower()
+    if mode not in ("auto", "cpu"):
+        raise ValueError("Set CAPTURE_BRIDGE_REFINE_DEVICE to auto or cpu.")
+    if mode == "cpu" or os.environ.get("CUDA_VISIBLE_DEVICES", "0").strip() in ("", "-1"):
+        return False
+    log = work / "colmap.log"
+    try:
+        run_command([colmap, "-h"], log, cancel)
+    except RuntimeError:
+        return False
+    return log.is_file() and "with cuda" in log.read_text(encoding="utf-8", errors="replace").lower()
+
+
+def _gpu_failure(log):
+    # Some SIFT workers signal initialization failure only in the log.
+    markers = ("cuda error", "cudaerror", "cuda driver", "cuda runtime", "no cuda",
+               "num_gpu_devices", "gpu memory", "cudss_status", "cublas_status",
+               "cusolver_status", "failed to create feature extractor",
+               "failed to create feature matcher", "cannot use gpu")
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        for line in map(str.lower, stream):
+            if any(token in line for token in markers):
+                return True
+    return False
 
 
 def refine(job, python, helper, cancel, status, run_command):
@@ -30,10 +59,38 @@ def refine(job, python, helper, cancel, status, run_command):
     tools = [python, "-I", "-B", helper]
     local = [python, "-I", "-B", Path(__file__).resolve()]
     timings = {}
+    cuda = _cuda_enabled(colmap, work, cancel, run_command)
 
-    def stage(name, *cmd):
+    def accelerated(args, log, flag, label):
+        nonlocal cuda
+        sift = flag.startswith("--Feature")
+        if cuda:
+            # COLMAP chooses the BA solver by problem size and Ceres support.
+            status(f"{label} · " + ("CUDA" if sift else "BA CUDA/CPU"))
+            try:
+                run_command([*args, flag, "1"], log, cancel, status=status)
+            except RuntimeError:
+                if not _gpu_failure(log):
+                    raise
+            else:
+                if not sift or not _gpu_failure(log):
+                    return
+            cuda = False
+            log.rename(log.with_suffix(".gpu.log"))
+            status(f"{label} · CUDA → CPU")
+        else:
+            status(f"{label} · " + ("CPU" if sift else "BA CPU"))
+        # COLMAP resumes committed features and matches from this job's SQLite database.
+        run_command([*args, flag, "0"], log, cancel, status=status)
+
+    def stage(name, *cmd, gpu_flag=None, label=None):
         start = time.monotonic()
-        run_command([str(x) for x in cmd], work / (name + ".log"), cancel, status=status)
+        log = work / (name + ".log")
+        args = [str(x) for x in cmd]
+        if gpu_flag:
+            accelerated(args, log, gpu_flag, label)
+        else:
+            run_command(args, log, cancel, status=status)
         timings[name] = round(time.monotonic() - start, 3)
         (work / "timing.json").write_text(json.dumps(timings, indent=2), encoding="utf-8")
 
@@ -42,34 +99,33 @@ def refine(job, python, helper, cancel, status, run_command):
           "--output_path", prior, "--output_type", "BIN")
     stage("photos", *local, "photos", job)
     stage("centers", *tools, "export-centers", "--prior", prior, "--out", work / "centers.txt")
-    status("Extracting features")
     stage("extract", colmap, "feature_extractor", "--database_path", db, "--image_path", photos,
           "--ImageReader.camera_model", "OPENCV", "--ImageReader.single_camera", 1,
-          "--SiftExtraction.max_num_features", 4096, "--FeatureExtraction.use_gpu", 0,
-          "--FeatureExtraction.num_threads", 12)
+          "--SiftExtraction.max_num_features", 4096, "--FeatureExtraction.num_threads", 12,
+          gpu_flag="--FeatureExtraction.use_gpu", label="Extracting features")
     status("Selecting overlapping views")
     stage("pairs", *local, "pairs", job, helper)
     info = json.loads((work / "pairs.json").read_text())
-    status(f"Matching features · {info['selected']}")
     stage("matching", colmap, "matches_importer", "--database_path", db,
           "--match_list_path", work / "pairs.txt", "--match_type", "pairs",
-          "--FeatureMatching.guided_matching", 0, "--FeatureMatching.use_gpu", 0,
-          "--FeatureMatching.num_threads", 16)
+          "--FeatureMatching.guided_matching", 0, "--FeatureMatching.num_threads", 16,
+          gpu_flag="--FeatureMatching.use_gpu", label=f"Matching features · {info['selected']}")
     model = work / "init"
     stage("init", *tools, "init-model", "--prior", prior, "--database", db,
           "--out", model, "--camera-model", "OPENCV")
     for i in range(3):
-        status(f"Refining poses and triangulating points · {i + 1} / 3")
+        label = f"Refining poses and triangulating points · {i + 1} / 3"
         tri = work / f"tri{i}"
         bundle = work / f"ba{i}"
         tri.mkdir()
         bundle.mkdir()
         stage(f"triangulate_{i}", colmap, "point_triangulator", "--database_path", db,
               "--image_path", photos, "--input_path", model, "--output_path", tri,
-              "--Mapper.num_threads", 16, "--Mapper.ba_use_gpu", 0,
-              "--Mapper.ba_global_max_refinements", 2, "--Mapper.max_extra_param", "1e9")
+              "--Mapper.num_threads", 16, "--Mapper.ba_global_max_refinements", 2,
+              "--Mapper.max_extra_param", "1e9", gpu_flag="--Mapper.ba_use_gpu", label=label)
         stage(f"ba_{i}", colmap, "bundle_adjuster", "--input_path", tri, "--output_path", bundle,
-              "--BundleAdjustmentCeres.use_gpu", 0, "--BundleAdjustmentCeres.max_num_iterations", 15)
+              "--BundleAdjustmentCeres.max_num_iterations", 15,
+              gpu_flag="--BundleAdjustmentCeres.use_gpu", label=label)
         model = bundle
     stage("align", colmap, "model_aligner", "--input_path", model, "--output_path", output,
           "--ref_images_path", work / "centers.txt", "--ref_is_gps", 0, "--alignment_type", "custom",
