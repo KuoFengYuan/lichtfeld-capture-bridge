@@ -18,7 +18,9 @@
 *.tif
 *.tiff
 *.webp
+!/docs/media/corridor-881.webp
 !/docs/media/indoor-405.webp
+!/docs/media/seating-100.webp
 !/docs/media/panel-video.png
 !/docs/media/panel-video.zh-TW.png
 *.bmp

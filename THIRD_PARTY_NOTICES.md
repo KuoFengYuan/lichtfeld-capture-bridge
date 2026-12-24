@@ -58,11 +58,25 @@ GoPro Player and Insta360 Studio are vendor products under their respective term
 - [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). The helper stays external and unmodified. The Linux and Windows adapter in `worker/native_refine.py` follows the upstream fast pipeline with automatic CUDA selection and CPU fallback in COLMAP, selective pair expansion, and native distorted image output.
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). The worker redirects model loading to local files and filters correspondences before triangulation. Check the encoder terms separately.
 
+## Corridor
+
+The project owner provided 881 private indoor photos. The README shows a 16-second render of one corridor for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The source photos, camera files, point clouds and trained models stay local.
+
+- Reconstruction · A local build of [Capture Bridge v0.2.0](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/2f1baeb4aa24db9cb6a8f1a9aca07665b8420b39) (GPL-3.0-or-later) used [Meta LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05) and added automatic CUDA selection and CPU fallback for [COLMAP 6b5b1a85](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2) (BSD). See [optional enhancements](THIRD_PARTY_NOTICES.md#optional-enhancements) for prior-pose-refine and the separate RoMa v2 comparison.
+- Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later) trained the scene. The preview shows selected LoopMap points and camera poses followed by a custom flythrough rendered with [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0) and encoded with FFmpeg 6.1.1.
+
 ## Indoor scan
 
 The project owner supplied 405 private photos for this experiment. The README shows a rendered excerpt. The source photos, camera files, and trained scene stay local. The research terms for LoopMap above apply to the reconstruction.
 
 [Capture Bridge](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/75aba0bc3d945e172098a58a5bdb08825a8bcc24) and the pose refinement tools above produced the poses and geometry. [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/f0153a622fe60d24d952d41c416277c39ffd2cda) trained and rendered the scene. Both projects use GPL-3.0-or-later. The presentation uses a cutaway point cloud, selected camera frustums, an independent camera path, and FFmpeg encoding.
+
+## Seating area
+
+The project owner supplied 100 private indoor photos. The 16-second animation shows a rendered excerpt for noncommercial research under the LoopMap terms above. The original photos, camera files and trained scene stay local.
+
+- Reconstruction · [Capture Bridge v0.2.0](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/2f1baeb4aa24db9cb6a8f1a9aca07665b8420b39) (GPL-3.0-or-later), Meta LoopMap and prior-pose-refine as cited above, [COLMAP 6b5b1a85](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2) (BSD).
+- Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later), [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0), FFmpeg 6.1.1. The replay uses selected camera outlines, the reconstructed points and a custom upright camera path through the refined 3DGS scene.
 
 ## Wietrznia
 
