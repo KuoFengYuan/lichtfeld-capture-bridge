@@ -81,7 +81,7 @@ demo["register"](lf)
 
 ## Optional pose refinement
 
-The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and CPU COLMAP. It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
+The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and [COLMAP with automatic CUDA selection](setup.md#install-colmap). It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
 
 ### External executable
 

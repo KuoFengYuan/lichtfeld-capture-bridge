@@ -67,6 +67,8 @@ python tools/download_weights.py --model loopmap
 
 **重建強化 → 姿態精修**需要 COLMAP 4.x 命令列工具，CPU 版即可。只跑 LoopMap 或匯入既有資料集可跳過。內建精修無須安裝 PyCOLMAP。
 
+需要 GPU 加速時，請將 CUDA 版放在 `PATH` 前面，以 `colmap -h` 確認顯示 `with CUDA`。下方的 CPU 版安裝範例仍可使用。內建流程會要求 COLMAP 以 CUDA 擷取與匹配 SIFT 特徵，以及執行束調整（BA）。COLMAP 會依模型規模和 Ceres 支援情況決定 BA 是否使用 CPU。面板顯示要求的運算裝置與重試狀態。辨識出 GPU 錯誤時，外掛會將原始紀錄保留在 `refined/work/*.gpu.log`，改用 CPU 重試該步驟並完成後續精修。若要重現 CPU 測試，請在啟動 Studio 前設定 `CAPTURE_BRIDGE_REFINE_DEVICE=cpu`，預設為 `auto`。
+
 **Windows x64**
 
 1. 從 [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) 下載 `colmap-x64-windows-nocuda.zip` 並完整解壓。

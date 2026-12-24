@@ -55,7 +55,7 @@ GoPro Player and Insta360 Studio are vendor products under their respective term
 
 ## Optional enhancements
 
-- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). The helper stays external and unmodified. The Linux and Windows adapter in `worker/native_refine.py` follows the upstream fast pipeline with CPU COLMAP, selective pair expansion, and native distorted image output.
+- [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). The helper stays external and unmodified. The Linux and Windows adapter in `worker/native_refine.py` follows the upstream fast pipeline with automatic CUDA selection and CPU fallback in COLMAP, selective pair expansion, and native distorted image output.
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). The worker redirects model loading to local files and filters correspondences before triangulation. Check the encoder terms separately.
 
 ## Indoor scan

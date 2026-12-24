@@ -281,32 +281,77 @@ class Batching(unittest.TestCase):
             self.assertEqual((free, total), torch.cuda.mem_get_info.return_value)
             self.assertEqual(batching.budget_for(free, 384), 64)
 
-    def test_refine_keeps_stages_separate_and_merges_without_second_image_export(self):
-        import json
-        import tempfile
-        from pathlib import Path
-        from unittest.mock import patch
+
+class NativeRefine(unittest.TestCase):
+    def simulate(self, *, build="with CUDA", mode="auto", visible="0", fail=None):
         from worker import native_refine
 
-        commands = {}
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.job = Path(temp.name)
+        self.work = self.job / "refined/work"
+        self.commands = {}
+        self.events = []
         cancel = object()
-        with tempfile.TemporaryDirectory() as directory:
-            job = Path(directory)
 
-            def execute(cmd, log, token, **kwargs):
-                self.assertIs(token, cancel)
-                commands[log.stem] = cmd
-                if log.stem == "pairs":
-                    (log.parent / "pairs.json").write_text(
-                        json.dumps(dict(frames=30, selected=55, tolerance=.01)))
-                if log.stem == "verify":
-                    log.write_text("Registered images: 30\n")
+        def execute(cmd, log, token, **kwargs):
+            self.assertIs(token, cancel)
+            self.commands.setdefault(log.stem, []).append(cmd)
+            log.write_text("")
+            if log.stem == "colmap":
+                log.write_text(f"COLMAP 4.3.0 (Commit ABC {build})\n")
+            elif log.stem == "pairs":
+                (log.parent / "pairs.json").write_text('{"frames":100,"selected":550,"tolerance":0.01}')
+            elif log.stem == "verify":
+                log.write_text("Registered images: 100\n")
+            if fail and log.stem == fail[0] and len(self.commands[log.stem]) == 1:
+                log.write_text(fail[1])
+                if fail[2]:
+                    raise fail[2]("stage failed")
 
-            with patch.object(native_refine.shutil, "which", return_value="colmap"):
-                native_refine.refine(job, "python", job / "prior_pose_refine.py", cancel, Mock(), execute)
-            self.assertEqual(len([k for k in commands if k.startswith("ba_")]), 3)
-            self.assertLess(list(commands).index("matching"), list(commands).index("init"))
-            self.assertIn("restore-prior-poses", commands["restore"])
-            self.assertIn("merge-points", commands["merge"])
-            self.assertFalse(any("image_undistorter" in cmd for cmd in commands.values()))
-            self.assertTrue((job / "refined/work/timing.json").is_file())
+        with (patch.object(native_refine.shutil, "which", return_value="colmap"),
+              patch.dict("os.environ", CAPTURE_BRIDGE_REFINE_DEVICE=mode, CUDA_VISIBLE_DEVICES=visible)):
+            native_refine.refine(self.job, "python", self.job / "prior_pose_refine.py",
+                                 cancel, self.events.append, execute)
+
+    def test_refine_keeps_stages_separate_and_merges_without_second_image_export(self):
+        self.simulate()
+        commands = {stage: cmds[0] for stage, cmds in self.commands.items()}
+        self.assertEqual(len([k for k in commands if k.startswith("ba_")]), 3)
+        self.assertLess(list(commands).index("matching"), list(commands).index("init"))
+        self.assertIn("restore-prior-poses", commands["restore"])
+        self.assertIn("merge-points", commands["merge"])
+        self.assertFalse(any("image_undistorter" in cmd for cmd in commands.values()))
+        self.assertTrue((self.work / "timing.json").is_file())
+        self.assertEqual(commands["extract"][-2:], ["--FeatureExtraction.use_gpu", "1"])
+        self.assertEqual(commands["matching"][-2:], ["--FeatureMatching.use_gpu", "1"])
+        for i in range(3):
+            self.assertEqual(commands[f"triangulate_{i}"][-2:], ["--Mapper.ba_use_gpu", "1"])
+            self.assertEqual(commands[f"ba_{i}"][-2:], ["--BundleAdjustmentCeres.use_gpu", "1"])
+
+    def test_cpu_build_masked_gpu_and_explicit_cpu(self):
+        for options in (dict(build="without CUDA"), dict(visible=""), dict(visible="-1"), dict(mode="cpu")):
+            with self.subTest(options=options):
+                self.simulate(**options)
+                for name in ("extract", "matching", "triangulate_0", "ba_2"):
+                    self.assertEqual(self.commands[name][0][-1], "0")
+
+    def test_retry_only_failed_stage_then_stay_on_cpu(self):
+        for name, message, error in (("extract", "Failed to create feature extractor.", None),
+                                     ("matching", "Not enough GPU memory", RuntimeError),
+                                     ("ba_0", "CUDA error: out of memory", RuntimeError)):
+            with self.subTest(name=name):
+                self.simulate(fail=(name, message, error))
+                self.assertEqual([c[-1] for c in self.commands[name]], ["1", "0"])
+                self.assertEqual(self.commands["ba_2"][0][-1], "0")
+                self.assertEqual(len(self.commands["photos"]), 1)
+                self.assertEqual((self.work / f"{name}.gpu.log").read_text(), message)
+                self.assertTrue(any("CUDA → CPU" in event for event in self.events))
+
+    def test_cancel_and_non_gpu_failure_do_not_retry(self):
+        for message, error in (("CUDA error", InterruptedError), ("Invalid database", RuntimeError)):
+            with self.subTest(error=error):
+                with self.assertRaises(error):
+                    self.simulate(fail=("matching", message, error))
+                self.assertEqual(len(self.commands["matching"]), 1)
+                self.assertNotIn("init", self.commands)

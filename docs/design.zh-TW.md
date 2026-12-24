@@ -81,7 +81,7 @@ demo["register"](lf)
 
 ## 選配的姿態精修
 
-Linux 和 Windows 共用的精修流程呼叫 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 的外部輔助程式和 CPU 版 COLMAP。每張先選六張共視影像與前後各兩張。SIFT 特徵少於 1,500 個或相機運動突變的影像，會保留較大共視範圍的 25 張候選配對。完成三輪三角測量和束調整後，再對齊相機。少於 20 筆觀測的影像沿用對齊後的原始姿態。流程合併原始點雲和 SfM 點雲，讓 Studio 在訓練時執行一次去畸變。
+Linux 和 Windows 共用的精修流程呼叫 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 的外部輔助程式和[自動選擇 CUDA 的 COLMAP](setup.zh-TW.md#安裝-colmap)。每張先選六張共視影像與前後各兩張。SIFT 特徵少於 1,500 個或相機運動突變的影像，會保留較大共視範圍的 25 張候選配對。完成三輪三角測量和束調整後，再對齊相機。少於 20 筆觀測的影像沿用對齊後的原始姿態。流程合併原始點雲和 SfM 點雲，讓 Studio 在訓練時執行一次去畸變。
 
 ### 外部執行檔
 

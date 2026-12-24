@@ -67,6 +67,8 @@ Choose the file under **Checkpoint** or set the variable below and launch Studio
 
 **Enhancement → Pose refinement** requires the COLMAP 4.x command-line tools. A CPU build works. Skip this step for LoopMap alone or an existing dataset. Native refinement does not require PyCOLMAP.
 
+For GPU acceleration, put a CUDA build first on `PATH` and check that `colmap -h` reports `with CUDA`. The CPU installation examples below remain supported. The native adapter requests CUDA for SIFT extraction, matching and bundle adjustment (BA). COLMAP may select CPU for BA depending on model size and Ceres support. The panel shows the requested device and any retry. On recognized GPU failures, the adapter keeps the failed log under `refined/work/*.gpu.log`, retries that stage on CPU and uses CPU for the rest of the job. Set `CAPTURE_BRIDGE_REFINE_DEVICE=cpu` before launching Studio to reproduce CPU runs. The default is `auto`.
+
 **Windows x64**
 
 1. Download `colmap-x64-windows-nocuda.zip` from [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) and extract the entire archive.
