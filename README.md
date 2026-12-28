@@ -6,7 +6,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 ## Panel guide
 
-[Install Capture Bridge from source](docs/setup.md#install) and open **Capture Bridge** in an empty Studio project. The panel follows **Source → Reconstruction → Train**.
+[Install Capture Bridge](docs/setup.md#install) and open **Capture Bridge** in an empty Studio project. The panel follows **Source → Reconstruction → Train**.
 
 <table>
   <tr>
