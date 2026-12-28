@@ -25,6 +25,8 @@
 
 面板啟動可取消的作業。外掛先檢查權重，取樣指定範圍，再把清單傳給[獨立程序](../worker/predict.py)。[Meta LoopMapper](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/docs/api.md) 固定精修四輪，輸出相機到世界的矩陣。[Meta VGGTOmega](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/README.md) 使用官方解碼器取得世界到相機的矩陣，先反轉再分組。宿主程式讀取附時間的紀錄，透過回呼刷新面板，無需載入 Torch。
 
+關閉 Studio 也會結束作業。Studio [結束時不會收尾 Python](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/runner.cpp#L1583)，也不會先卸載外掛，因此外掛無法在那時停止獨立程序。[每個指令](../commands.py)改由作業系統在 Studio 程序結束時觸發的守護機制負責，當機時同樣有效。Linux 上由一個小型 `/bin/sh` 程序等待來自 Studio 的管線，管線關閉後結束該指令的程序群組。Windows 則以[工作物件](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)結束指令及其子程序。
+
 透視影像依 EXIF 轉正後，中央裁切到相同的 16 像素倍數網格。以有限且大於零的 Z 深度反投影並校正 COLMAP 的半像素偏移。Omega 取點時去除低於信心值第 25 百分位的像素。分層取樣使用固定亂數種子，目標為 16 萬個彩色初始點，每個視角至少取一點。[共用匯出器](../providers.py) 同時發布 PNG 訓練影像、COLMAP 文字格式的 PINHOLE 相機、無軌跡點雲、`depths/` 下的同名浮點 TIFF 與 `captures.json`。可在 Studio 選用深度監督。
 
 ### LoopMap 與 VGGT-Omega 自動分批

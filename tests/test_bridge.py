@@ -91,18 +91,14 @@ class Inputs(unittest.TestCase):
         source = self.root / "input.mp4"
         source.touch()
 
-        def decode(args, cwd, **kwargs):
+        def decode(args, log, cancel, *, monitor, cwd):
+            log.touch()
             for name in ("000001.jpg", "000002.jpg"):
                 (cwd / "frames" / name).write_bytes(b"image")
-            from unittest.mock import MagicMock
-            command = MagicMock()
-            command.__enter__.return_value.poll.return_value = 0
-            command.__enter__.return_value.returncode = 0
-            return command
 
         with (patch.object(bridge, "probe", return_value=[self.stream]),
               patch.object(bridge, "tool", return_value="ffmpeg"),
-              patch.object(bridge.subprocess, "Popen", side_effect=decode) as command):
+              patch.object(bridge, "run_command", side_effect=decode) as command):
             for limit in (None, 2400):
                 bridge.sample("video", source, self.root / str(limit), fps=3, limit=limit, start=5)
                 args = command.call_args.args[0]
@@ -119,6 +115,25 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(args[args.index("-t") + 1], "8")
                 self.assertEqual(data["end_seconds"], 10)
                 self.assertEqual("-frames:v" in args, limit is not None)
+
+    def test_sampling_reports_progress_and_explains_a_failed_decode(self):
+        source = self.root / "input.mp4"
+        source.touch()
+        events = []
+
+        def fail(args, log, cancel, *, monitor, cwd):
+            for data in ("frame=1\n", "frame=1\nframe=3\n", "frame=1\nframe=3\n"):
+                (cwd / "progress.txt").write_text(data)
+                monitor(b"", final=False)
+            raise RuntimeError("ffmpeg failed. See a log in the temporary folder")
+
+        with (patch.object(bridge, "probe", return_value=[self.stream]),
+              patch.object(bridge, "tool", return_value="ffmpeg"),
+              patch.object(bridge, "run_command", side_effect=fail),
+              self.assertRaisesRegex(ValueError, "FFmpeg decode")):
+            bridge.sample("video", source, self.root / "out", limit=4, status=events.append)
+        self.assertEqual([event.split(" · ")[1:] for event in events], [[], ["1 / 4", "25%"], ["3 / 4", "75%"]])
+        self.assertFalse((self.root / "out").exists())
 
     def test_sampler_cli_uses_panel_defaults_and_exclusive_ranges(self):
         args = ["bridge.py", "spherical", "walk.360", "--output", "frames"]
@@ -438,21 +453,15 @@ class Inputs(unittest.TestCase):
               patch.object(bridge, "max2_tracks", return_value=[0, 4]),
               patch.object(bridge, "max2_projector", return_value="ffmpeg"),
               patch.object(bridge, "verify_timestamps", return_value=range(6000)),
-              patch.object(bridge.subprocess, "Popen") as launch):
-            proc = launch.return_value.__enter__.return_value
-            proc.returncode = 0
-
-            def finish_early():
-                args = launch.call_args.args[0]
-                stage = launch.call_args.kwargs["cwd"]
+              patch.object(bridge, "run_command") as launch):
+            def finish_early(args, log, cancel, *, monitor, cwd):
                 self.assertNotIn("-filter_complex", args)
-                script = stage / args[args.index("-/filter_complex") + 1]
+                script = cwd / args[args.index("-/filter_complex") + 1]
                 self.assertEqual(script.read_text().count("eq(pts"), 2 * 7 * 180)
                 for i in (1, 2):
-                    (stage / "frames" / f"{i:06d}.jpg").write_bytes(b"image")
-                return 0
+                    (cwd / "frames" / f"{i:06d}.jpg").write_bytes(b"image")
 
-            proc.poll.side_effect = finish_early
+            launch.side_effect = finish_early
             with self.assertRaisesRegex(ValueError, "Projected frame count"):
                 bridge.sample("spherical", source, dest, fps=7, start=10, end=190)
         self.assertFalse(dest.exists())
