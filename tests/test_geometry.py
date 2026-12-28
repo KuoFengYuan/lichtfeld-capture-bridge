@@ -118,7 +118,7 @@ class Projection(unittest.TestCase):
                     self.assertEqual(events, [f"Preparing model images · {i * count} / {9 * count}"
                                               for i in range(1, 6)])
 
-    def test_panoramas_of_different_sizes_match_separate_projection(self):
+    def test_panoramas_of_different_sizes_each_use_their_own_grids(self):
         with tempfile.TemporaryDirectory() as folder:
             paths = []
             noise = np.random.default_rng(1)
@@ -127,9 +127,15 @@ class Projection(unittest.TestCase):
                 Image.fromarray(noise.integers(0, 255, (height, 2 * height, 3), np.uint8)).save(paths[-1])
             rig = geometry.faces("lens", 16)
             together = list(geometry.project_faces(paths, rig))
-            separate = [face for path in paths for face in geometry.project_faces([path], rig)]
-            self.assertEqual(len(together), len(paths) * len(rig))
-            np.testing.assert_array_equal(together, separate)
+            expected = []
+            for path in paths:
+                with Image.open(path) as image:
+                    pixels = np.asarray(image)
+                for face in rig:
+                    grid = geometry.sampling_grid(face, *pixels.shape[1::-1])
+                    tile = cv2.remap(pixels, *grid, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+                    expected.append(cv2.resize(tile, (16, 16), interpolation=cv2.INTER_AREA))
+            np.testing.assert_array_equal(together, expected)
             Image.new("RGB", (40, 30)).save(paths[2])
             with self.assertRaisesRegex(ValueError, "2:1"):
                 list(geometry.project_faces(paths, rig))
