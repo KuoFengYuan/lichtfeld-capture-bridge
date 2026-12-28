@@ -20,7 +20,7 @@ else:
 
 def scene(ids):
     poses = np.repeat(np.eye(4)[None], len(ids), axis=0)
-    poses[:, :3, :3] = Rotation.from_euler("y", ids * .005).as_matrix()
+    poses[:, :3, :3] = Rotation.from_euler("y", ids[:, None] * .005).as_matrix()
     poses[:, :3, 3] = np.stack((ids * .04, np.sin(ids * .1), ids * .03), axis=1)
     k = np.tile([[22., 0, 12], [0, 21., 8], [0, 0, 1]], (len(ids), 1, 1))
     k[:, 0, 0] += ids * .1
@@ -245,7 +245,7 @@ class Batching(unittest.TestCase):
         def inconsistent(ids):
             poses, k, depth, _ = scene(ids)
             if ids[0] > 0:
-                poses[:, :3, :3] = Rotation.from_euler("x", ids * 1.25).as_matrix()
+                poses[:, :3, :3] = Rotation.from_euler("x", ids[:, None] * 1.25).as_matrix()
             return poses, k, depth, None
 
         with self.assertRaises(ValueError):
