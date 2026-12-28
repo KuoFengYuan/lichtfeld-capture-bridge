@@ -58,36 +58,47 @@ def sampling_grid(face, width, height):
     return cv2.convertMaps(u, np.clip(v, 0, height - 1), cv2.CV_16SC2)
 
 
+def project_faces(paths, rig):
+    """Yield one RGB face at a time, reusing ray grids for equal-size inputs."""
+    size = None
+    edge = rig[0].size
+    for path in paths:
+        with Image.open(path) as file:
+            photo = ImageOps.exif_transpose(file).convert("RGB")
+        w, h = photo.size
+        if w != 2 * h or w >= 32767:
+            raise ValueError("Expected a 2:1 panorama narrower than 32767 px.")
+        if size != photo.size:
+            grids = [sampling_grid(face, w, h) for face in rig]
+            size = photo.size
+        pixels = np.asarray(photo)
+        for grid in grids:
+            tile = cv2.remap(pixels, *grid, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+            yield cv2.resize(tile, (edge, edge), interpolation=cv2.INTER_AREA)
+
+
 def prepare(paths, layout, edge=EDGE, report=None, *, scratch=None):
     rig = faces(layout, edge)
     if len(paths) < 2:
         raise ValueError("At least two source captures are required.")
-    views = []
-    grids = []
-    size = None
+    if rig:
+        count = len(paths) * len(rig)
+        views = array((count, edge, edge, 3), np.uint8, scratch)
+        for index, image in enumerate(project_faces(paths, rig), 1):
+            views[index - 1] = image
+            if report and index % len(rig) == 0:
+                report(f"Preparing model images · {index} / {count}")
+        return views, rig
     for index, path in enumerate(paths):
         with Image.open(path) as file:
             photo = ImageOps.exif_transpose(file).convert("RGB")
-        w, h = photo.size
-        if rig:
-            if w != 2 * h or w >= 32767:
-                raise ValueError("Expected a 2:1 panorama narrower than 32767 px.")
-            if size != photo.size:
-                grids = [sampling_grid(face, w, h) for face in rig]
-                size = photo.size
-            pixels = np.asarray(photo)
-            for grid in grids:
-                tile = cv2.remap(pixels, *grid, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
-                views.append(cv2.resize(tile, (edge, edge), interpolation=cv2.INTER_AREA))
-        else:
-            if size is None:
-                size = tuple(max(16, round(edge * n / max(w, h) / 16) * 16) for n in (w, h))
-                views = array((len(paths), size[1], size[0], 3), np.uint8, scratch)
-            views[index] = np.asarray(ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS))
+        if index == 0:
+            size = tuple(max(16, round(edge * n / max(photo.size) / 16) * 16) for n in photo.size)
+            views = array((len(paths), size[1], size[0], 3), np.uint8, scratch)
+        views[index] = np.asarray(ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS))
         if report:
-            done = len(views) if rig else index + 1
-            report(f"Preparing model images · {done} / {len(paths) * (len(rig) or 1)}")
-    return (np.stack(views) if rig else views), rig
+            report(f"Preparing model images · {index + 1} / {len(paths)}")
+    return views, rig
 
 
 def constrain_group(rotations, centers, relative):

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Prepare a dataset off the UI thread, leaving import and project saves to Studio."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,11 +11,12 @@ import tempfile
 import time
 
 from . import bridge
-from .commands import read_progress, run_command
-from .capture_media import prepare_capture
-from .slam import SlamOptions, run_slam
+from .commands import read_progress as read_progress
+from .commands import run_command
+from .capture_media import Capture, prepare_capture
+from .slam import SlamOptions, check_views, run_slam
 from .providers import run_provider
-from .models import ENGINES, export_dataset
+from .models import ENGINES, export_dataset, panorama_helper, runtime, worker_python
 
 
 def host_command():
@@ -61,8 +63,115 @@ def adjacent_workspace(source):
     return path.with_name(path.name + ".lichtfeld")
 
 
+def _panorama_worker(method, job, checkpoint, acknowledged, cancel, status):
+    """Check requirements before converting a potentially long recording."""
+    if method not in ("rig", "rig_loopmap", "prior", "prior_loopmap"):
+        raise ValueError("Unsupported enhancement for this source.")
+    helper = panorama_helper() if method.startswith("prior") else None
+    if method.endswith("_loopmap"):
+        status("Verifying local model weights")
+        python, weights = runtime("loopmap", checkpoint, acknowledged, cancel)
+    else:
+        python, weights = worker_python(), None
+    command = [python, "-I", str(Path(__file__).resolve().parent / "worker/panorama.py")]
+    status("Checking panorama worker")
+    try:
+        run_command([*command, "--check", method], job / "setup.log", cancel)
+    except RuntimeError as exc:
+        raise ValueError("Check the panorama worker dependencies and setup.log.") from exc
+    return command, weights, helper
+
+
+def _prior_skip_reason(job, source, projected):
+    # The helper's covisibility matcher requires at least 1,000 prior points.
+    if projected:
+        spec = json.loads((job / "request.json").read_text(encoding="utf-8"))
+        if len(spec["images"]) < 3:
+            return "too_few_captures"
+        with (source / "sparse/0/points3D.txt").open(encoding="utf-8") as stream:
+            points = 0
+            for line in stream:
+                if line.strip() and not line.lstrip().startswith("#"):
+                    points += 1
+                    if points >= 1000:
+                        break
+    else:
+        if json.loads((job / "slam.json").read_text(encoding="utf-8"))["exported_groups"] < 6:
+            return "too_few_groups"
+        with (source / "sparse/0/points3D.bin").open("rb") as stream:
+            points, = struct.unpack("<Q", stream.read(8))
+    return "insufficient_points" if points < 1000 else None
+
+
+def _enhance_panorama(worker, source, job, capture, cancel, status, *, setup_seconds=0, engine="studio"):
+    command, weights, helper = worker
+    projected = engine in ENGINES
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(dir=job) as folder:
+        scratch = Path(folder)
+        args = [*command, str(source), folder]
+        if helper:
+            from .worker.native_refine import InsufficientSupport, refine
+
+            reason = _prior_skip_reason(job, source, projected)
+            if not reason:
+                matching = scratch / "matching" if projected else None
+                try:
+                    aligned = refine(job, command[0], helper, cancel, status, run_command,
+                                     panorama=True, match_dir=matching)
+                    if aligned is None:
+                        reason = "insufficient_motion"
+                except InsufficientSupport:
+                    reason = "insufficient_support"
+            args.extend(["--skip-prior", reason] if reason else ["--aligned", str(aligned)])
+        if weights:
+            args.extend(["--checkpoint", weights])
+        run_command(args, job / "enhancement.log", cancel, status=status)
+        stats = json.loads((scratch / "fusion.json").read_text(encoding="utf-8"))
+        if stats["enhanced"]:
+            status("Validating COLMAP dataset")
+            staged = validate_dataset(scratch / "dataset")
+            report = check_views(staged, capture or Capture(source), cancel)
+            if projected:
+                manifest = json.loads((source / "captures.json").read_text(encoding="utf-8"))
+                if report["views"] != len(manifest["views"]):
+                    raise ValueError("Refinement did not retain the full capture.")
+        if cancel.is_set():
+            raise InterruptedError("Cancelled")
+        stats["engine"] = engine
+        stats["method"] = "prior" if helper else "rig"
+        stats["setup_seconds"] = round(setup_seconds, 3)
+        stats["enhancement_seconds"] = round(time.monotonic() - started, 3)
+        (job / "fusion.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+        if stats["enhanced"]:
+            source = staged.rename(job / "enhanced")
+        calibration = stats["calibration"]
+        if not calibration["accepted"]:
+            reason = {"too_few_groups": "Export at least six panoramas",
+                      "too_few_captures": "Use at least three panoramas",
+                      "insufficient_points": "Fewer than 1,000 initial points",
+                      "insufficient_motion": "Too little camera movement",
+                      "unsupported_layout": "Unsupported camera layout",
+                      "no_gain": "No reliable improvement",
+                      "large_correction": "Correction too large"}.get(calibration.get("reason"), "Too few reliable matches")
+            status(f"Kept original face poses · {reason}")
+        elif helper:
+            status(f"Poses refined · {calibration['updated']:,} / {calibration['views']:,}")
+        else:
+            status(f"Faces aligned · {calibration['before_px'][0]:.3f} → {calibration['after_px'][0]:.3f} px")
+        if weights:
+            depth = stats.get("depth", {})
+            if depth.get("added"):
+                status(f"LoopMap points added · {depth['added']:,}")
+            elif depth.get("reason") in ("no_cuda", "gpu_memory"):
+                status("LoopMap skipped · Check CUDA and GPU memory")
+            else:
+                status("LoopMap skipped · Insufficient depth agreement")
+    return source
+
+
 def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, provider=None,
-                checkpoint="", acknowledged=False, avoid_seams=False, start=0, enhancement="none",
+                checkpoint="", acknowledged=False, avoid_seams=False, start=0, end=0, enhancement="none",
                 slam=None, preview=False):
     if cancel.is_set():
         raise InterruptedError("Cancelled")
@@ -89,7 +198,8 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
     started = time.monotonic()
     if (preview or mode == "videos") and not native:
         raise ValueError("Choose Studio SLAM for this source.")
-    plan = dict(route="videos") if mode == "videos" else bridge.inspect(mode, path, cancel, status=status)
+    plan = dict(route="videos") if mode == "videos" else bridge.inspect(
+        mode, path, cancel, status=status, photo_limit=limit if engine in ENGINES else None)
     insta = plan["route"] == "insta360"
     if insta and (not native or mode != "spherical"):
         raise ValueError("Use 360 video and Studio SLAM for calibrated INSV. " + bridge.EXPORT)
@@ -97,6 +207,36 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
         command = host_command()
     workspace.mkdir(parents=True, exist_ok=True)
     job = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=workspace))
+    if provider is not None and not native:
+        if plan["route"] == "gopro_eac":
+            status("Checking both MAX2 tracks and projecting panoramas")
+            sampled = bridge.sample(mode, path, job / "sample", fps, limit, cancel)
+            path = job / "sample" / "frames"
+            mode, fps = "panorama", sampled["sample_fps"]
+        status("Running model provider")
+        result = run_provider(provider, path, job, mode, fps, limit, cancel, status)
+        return validate_dataset(result), job
+
+    # Run dependency checks before sampling. Grouped faces from either engine
+    # share validation and refinement, separate from single-lens processing.
+    panorama = mode in ("panorama", "spherical") and not insta
+    method = "none"
+    if native and not preview:
+        method = enhancement
+    elif not native and panorama and enhancement == "refine":
+        if not acknowledged:
+            raise PermissionError("Confirm the research terms for the selected model.")
+        method = "prior"
+
+    worker = capture = None
+    setup_seconds = 0
+    if method != "none":
+        if not panorama:
+            raise ValueError("Unsupported enhancement for this source.")
+        setup_start = time.monotonic()
+        worker = _panorama_worker(method, job, checkpoint, acknowledged, cancel, status)
+        setup_seconds = time.monotonic() - setup_start
+
     if native:
         options = slam or SlamOptions(select=mode != "photos")
         capture = prepare_capture(path, plan, job, fps, limit, start, options, cancel, status)
@@ -104,20 +244,18 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
             raise InterruptedError("Cancelled")
         if preview:
             return capture, job
-        result = run_slam(command, capture, job, options, cancel, status, media_seconds=time.monotonic() - started)
-        return validate_dataset(result), job
-    if provider is None:
+        media_seconds = time.monotonic() - started - setup_seconds
+        result = run_slam(command, capture, job, options, cancel, status, media_seconds=media_seconds)
+    else:
         result = export_dataset(engine, path, job, mode, fps, limit, cancel, status, run_command,
                                 checkpoint=checkpoint, acknowledged=acknowledged, avoid_seams=avoid_seams,
-                                start=start, enhancement=enhancement)
-        if cancel.is_set():
-            raise InterruptedError("Cancelled")
-        return validate_dataset(result), job
-    if plan["route"] == "gopro_eac":
-        status("Checking both MAX2 tracks and projecting panoramas")
-        sampled = bridge.sample(mode, path, job / "sample", fps, limit, cancel)
-        path = job / "sample" / "frames"
-        mode, fps = "panorama", sampled["sample_fps"]
-    status("Running model provider")
-    result = run_provider(provider, path, job, mode, fps, limit, cancel, status)
-    return validate_dataset(result), job
+                                start=start, end=end, enhancement="none" if worker else enhancement)
+        status("Checking model output" if worker else "Validating COLMAP dataset")
+
+    if cancel.is_set():
+        raise InterruptedError("Cancelled")
+    result = validate_dataset(result)
+    if worker:
+        result = _enhance_panorama(worker, result, job, capture, cancel, status,
+                                   setup_seconds=setup_seconds, engine=engine)
+    return result, job

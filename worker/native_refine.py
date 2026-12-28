@@ -3,16 +3,59 @@
 
 Stage order follows KuoFengYuan/prior-pose-refine b4529a7 (MIT). The bridge
 selects extra pairs for difficult views and leaves undistortion to Studio.
-Only the two script entry points import image or numeric dependencies.
+Only worker subprocesses import image or numeric dependencies.
 """
 
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import struct
 import sys
 import tempfile
 import time
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from worker.image_io import write_images
+else:
+    from .image_io import write_images
+
+
+class InsufficientSupport(Exception):
+    """Optional virtual camera refinement did not constrain enough poses."""
+
+
+class FeatureProgress:
+    """Translate COLMAP's completed files and started pair blocks into bounded updates."""
+    pattern = re.compile(rb"(Processed file|Processing block) \[(\d+)/(\d+)\]")
+
+    def __init__(self, status, title):
+        self.status, self.title = status, title
+        self.pending = b""
+        self.percent = -1
+        self.total = 0
+
+    def __call__(self, chunk, *, final=False):
+        rows = re.split(rb"[\r\n]", self.pending + chunk)
+        self.pending = b"" if final else rows.pop()[-1024:]
+        for row in reversed(rows):
+            match = self.pattern.search(row)
+            if not match:
+                continue
+            done, total = int(match[2]), int(match[3])
+            if match[1] == b"Processing block":
+                done -= 1
+            if total and 0 <= done <= total and 100 * done // total > self.percent:
+                self.total = total
+                self.percent = 100 * done // total
+                self.status(f"{self.title} · {done:,} / {total:,} · {self.percent}%")
+            break
+
+    def complete(self):
+        if self.total and self.percent < 100:
+            self.status(f"{self.title} · {self.total:,} / {self.total:,} · 100%")
 
 
 def _cuda_enabled(colmap, work, cancel, run_command):
@@ -43,16 +86,25 @@ def _gpu_failure(log):
     return False
 
 
-def refine(job, python, helper, cancel, status, run_command):
+def _prior_path(job, panorama):
+    # Studio writes binary poses. Model predictions are text and must stay unchanged.
+    source = job / "dataset/sparse/0"
+    return source if panorama and not (source / "images.txt").is_file() else job / "prior/sparse/0"
+
+
+def refine(job, python, helper, cancel, status, run_command, *, panorama=False, match_dir=None):
     """Launch each stage separately so the host can cancel the active child."""
     colmap = shutil.which("colmap")
     if not colmap:
         raise ValueError("Set up prior-pose-refine and COLMAP first.")
-    prior = job / "prior" / "sparse" / "0"
     work = job / "refined" / "work"
-    photos = job / "refined" / "dataset" / "images"
-    output = photos.parent / "sparse" / "0"
-    prior.mkdir(parents=True)
+    prior = _prior_path(job, panorama)
+    if panorama:
+        photos = job / "dataset/images"
+        output = work / "aligned"
+    else:
+        photos = job / "refined/dataset/images"
+        output = photos.parent / "sparse/0"
     work.mkdir(parents=True)
     output.mkdir(parents=True)
     db = work / "database.db"
@@ -64,59 +116,99 @@ def refine(job, python, helper, cancel, status, run_command):
     def accelerated(args, log, flag, label):
         nonlocal cuda
         sift = flag.startswith("--Feature")
-        if cuda:
+
+        def launch(gpu, retry=False):
+            device = "CUDA" if gpu else "CPU"
             # COLMAP chooses the BA solver by problem size and Ceres support.
-            status(f"{label} · " + ("CUDA" if sift else "BA CUDA/CPU"))
+            if not sift:
+                device = "BA CUDA/CPU" if gpu else "BA CPU"
+            title = f"{label} · " + ("CUDA → CPU" if retry else device)
+            status(title)
+            monitor = FeatureProgress(status, title) if sift else None
+            run_command([*args, flag, str(int(gpu))], log, cancel, monitor=monitor)
+            if gpu and sift and _gpu_failure(log):
+                return False
+            if monitor:
+                monitor.complete()
+            return True
+
+        retry = cuda
+        if cuda:
             try:
-                run_command([*args, flag, "1"], log, cancel, status=status)
+                if launch(True):
+                    return
             except RuntimeError:
                 if not _gpu_failure(log):
                     raise
-            else:
-                if not sift or not _gpu_failure(log):
-                    return
             cuda = False
             log.rename(log.with_suffix(".gpu.log"))
-            status(f"{label} · CUDA → CPU")
-        else:
-            status(f"{label} · " + ("CPU" if sift else "BA CPU"))
         # COLMAP resumes committed features and matches from this job's SQLite database.
-        run_command([*args, flag, "0"], log, cancel, status=status)
+        launch(False, retry)
 
     def stage(name, *cmd, gpu_flag=None, label=None):
         start = time.monotonic()
         log = work / (name + ".log")
         args = [str(x) for x in cmd]
-        if gpu_flag:
-            accelerated(args, log, gpu_flag, label)
-        else:
-            run_command(args, log, cancel, status=status)
-        timings[name] = round(time.monotonic() - start, 3)
-        (work / "timing.json").write_text(json.dumps(timings, indent=2), encoding="utf-8")
+        try:
+            if gpu_flag:
+                accelerated(args, log, gpu_flag, label)
+            else:
+                run_command(args, log, cancel, status=status)
+        except RuntimeError as error:
+            # COLMAP and the helper explicitly reject underconstrained solutions.
+            # Installation, I/O and execution failures must still reach the user.
+            if panorama and name in ("align", "restore"):
+                text = log.read_text(encoding="utf-8", errors="replace")
+                if ((name == "align" and "=> Alignment failed" in text)
+                        or (name == "restore" and "restore-prior-poses: only " in text)):
+                    raise InsufficientSupport from error
+            raise
+        finally:
+            timings[name] = round(time.monotonic() - start, 3)
+            (work / "timing.json").write_text(json.dumps(timings, indent=2), encoding="utf-8")
 
     status("Preparing the pose prior")
-    stage("convert", colmap, "model_converter", "--input_path", job / "dataset/sparse/0",
-          "--output_path", prior, "--output_type", "BIN")
-    # The parent owns the staging directory even if cancellation kills the worker.
-    with tempfile.TemporaryDirectory(dir=job) as scratch:
-        stage("photos", *local, "photos", job, scratch)
+    if prior != job / "dataset/sparse/0":
+        prior.mkdir(parents=True)
+        stage("convert", colmap, "model_converter", "--input_path", job / "dataset/sparse/0",
+              "--output_path", prior, "--output_type", "BIN")
+    if panorama and match_dir is not None:
+        # The caller's temporary directory is removed on success, failure or cancellation.
+        stage("project", *local, "project", job, match_dir)
+        if match_dir.is_dir():
+            photos = match_dir
+    if not panorama:
+        # The parent owns the staging directory even if cancellation kills the worker.
+        with tempfile.TemporaryDirectory(dir=job) as scratch:
+            stage("photos", *local, "photos", job, scratch)
     stage("centers", *tools, "export-centers", "--prior", prior, "--out", work / "centers.txt")
+    # Limit SIFT work on large SLAM faces only. COLMAP keeps the original pixel
+    # coordinates. Feed-forward views already have separate matching images.
+    size_args = ("--FeatureExtraction.max_image_size", 896) if panorama and match_dir is None else ()
     stage("extract", colmap, "feature_extractor", "--database_path", db, "--image_path", photos,
           "--ImageReader.camera_model", "OPENCV", "--ImageReader.single_camera", 1,
           "--SiftExtraction.max_num_features", 4096, "--FeatureExtraction.num_threads", 12,
-          gpu_flag="--FeatureExtraction.use_gpu", label="Extracting features")
+          *size_args, gpu_flag="--FeatureExtraction.use_gpu", label="Extracting features")
     status("Selecting overlapping views")
-    stage("pairs", *local, "pairs", job, helper)
+    stage("pairs", *local, "panorama-pairs" if panorama else "pairs", job, helper)
     info = json.loads((work / "pairs.json").read_text())
+    if panorama and info.get("skip") == "insufficient_motion":
+        return None
+    if panorama and info.get("skip") == "insufficient_support":
+        raise InsufficientSupport
     stage("matching", colmap, "matches_importer", "--database_path", db,
           "--match_list_path", work / "pairs.txt", "--match_type", "pairs",
           "--FeatureMatching.guided_matching", 0, "--FeatureMatching.num_threads", 16,
-          gpu_flag="--FeatureMatching.use_gpu", label=f"Matching features · {info['selected']}")
+          gpu_flag="--FeatureMatching.use_gpu", label=f"Matching features · {info['selected']:,} pairs")
     model = work / "init"
     stage("init", *tools, "init-model", "--prior", prior, "--database", db,
           "--out", model, "--camera-model", "OPENCV")
-    for i in range(3):
-        label = f"Refining poses and triangulating points · {i + 1} / 3"
+    # Choose from the exported face size, not the temporary SIFT size.
+    rounds = 3
+    if panorama:
+        rounds = 1 if info["face_edge"] <= 512 else 2
+    for i in range(rounds):
+        progress = f"{i + 1} / {rounds}"
         tri = work / f"tri{i}"
         bundle = work / f"ba{i}"
         tri.mkdir()
@@ -124,22 +216,30 @@ def refine(job, python, helper, cancel, status, run_command):
         stage(f"triangulate_{i}", colmap, "point_triangulator", "--database_path", db,
               "--image_path", photos, "--input_path", model, "--output_path", tri,
               "--Mapper.num_threads", 16, "--Mapper.ba_global_max_refinements", 2,
-              "--Mapper.max_extra_param", "1e9", gpu_flag="--Mapper.ba_use_gpu", label=label)
+              "--Mapper.max_extra_param", "1e9", gpu_flag="--Mapper.ba_use_gpu",
+              label=f"Triangulating points · {progress}")
+        if panorama:
+            # A face needs at least 20 distinct observations to qualify.
+            with (tri / "points3D.bin").open("rb") as stream:
+                if struct.unpack("<Q", stream.read(8))[0] < 20:
+                    raise InsufficientSupport
         stage(f"ba_{i}", colmap, "bundle_adjuster", "--input_path", tri, "--output_path", bundle,
               "--BundleAdjustmentCeres.max_num_iterations", 15,
-              gpu_flag="--BundleAdjustmentCeres.use_gpu", label=label)
+              gpu_flag="--BundleAdjustmentCeres.use_gpu", label=f"Refining poses · {progress}")
         model = bundle
     stage("align", colmap, "model_aligner", "--input_path", model, "--output_path", output,
           "--ref_images_path", work / "centers.txt", "--ref_is_gps", 0, "--alignment_type", "custom",
           "--alignment_max_error", info["tolerance"])
     stage("restore", *tools, "restore-prior-poses", "--prior", prior, "--model", output, "--min-obs", 20)
-    status("Merging point clouds")
-    stage("merge", *tools, "merge-points", "--prior", prior, "--model", output,
-          "--out", output / "points3D.bin")
+    if not panorama:
+        status("Merging point clouds")
+        stage("merge", *tools, "merge-points", "--prior", prior, "--model", output,
+              "--out", output / "points3D.bin")
     stage("verify", colmap, "model_analyzer", "--path", output)
     report = (work / "verify.log").read_text(encoding="utf-8", errors="replace")
     if f"Registered images: {info['frames']}\n" not in report:
         raise ValueError("Refinement did not retain the full capture.")
+    return output
 
 
 def _save_photo(source, path, size):
@@ -154,31 +254,14 @@ def _save_photo(source, path, size):
 
 def write_photos(tasks, scratch, destination, report):
     """Bind names and sizes before dispatch. Publish only a complete image set."""
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-
     stage = scratch / "images"
     stage.mkdir()
     total = len(tasks)
-    workers = min(4, os.cpu_count() or 1, total)
-    remaining = iter(tasks)
-    pending = set()
-    completed = 0
     report(f"Preparing high-resolution photos · 0 / {total}")
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        while completed < total:
-            # Bound outstanding work so a bad input stops a long sequence promptly.
-            while len(pending) < workers:
-                task = next(remaining, None)
-                if task is None:
-                    break
-                source, name, size = task
-                pending.add(pool.submit(_save_photo, source, stage / name, size))
-            done, pending = wait(pending, return_when=FIRST_COMPLETED)
-            for future in done:
-                future.result()
-            completed += len(done)
-            if completed < total:
-                report(f"Preparing high-resolution photos · {completed} / {total}")
+    jobs = ((source, stage / name, size) for source, name, size in tasks)
+    for completed in write_images(_save_photo, jobs, total):
+        if completed < total:
+            report(f"Preparing high-resolution photos · {completed} / {total}")
     stage.rename(destination)
     report(f"Preparing high-resolution photos · {total} / {total}")
 
@@ -203,7 +286,46 @@ def prepare_photos(job, scratch):
     write_photos(tasks, scratch, job / "refined/dataset/images", report)
 
 
-def select_pairs(job, helper):
+def project_for_matching(job, destination):
+    """Sample the original panoramas again for SIFT only. Keep training pixels unchanged."""
+    import cv2
+    from PIL import Image
+
+    from worker.geometry import faces, project_faces
+
+    cv2.setNumThreads(1)
+    start = time.monotonic()
+    spec = json.loads((job / "request.json").read_text(encoding="utf-8"))
+    paths = spec["images"]
+    layout = spec["layout"]
+    fov = faces(layout)[0].fov
+    # Limit the requested pixels to the horizontal span available in every source.
+    edge = 768
+    for path in paths:
+        with Image.open(path) as image:
+            edge = min(edge, int(max(image.size) * fov / 360))
+    edge -= edge % 16
+    if edge <= spec["edge"]:
+        return
+    destination.mkdir()
+    rig = faces(layout, edge)
+    total = len(paths) * len(rig)
+
+    def save(pixels, path):
+        Image.fromarray(pixels).save(path, compress_level=1)
+
+    # Keep reprojection and view IDs in capture order. Only PNG writes overlap.
+    tasks = ((pixels, destination / f"view_{i:06d}.png")
+             for i, pixels in enumerate(project_faces(paths, rig), 1))
+    last = 0
+    for completed in write_images(save, tasks, total):
+        if completed == total or completed - last >= len(rig):
+            last = completed
+            print(f"[bridge] {time.monotonic() - start:.2f}s Preparing faces for matching · "
+                  f"{completed} / {total} · {edge} px", flush=True)
+
+
+def select_pairs(job, helper, *, panorama=False):
     import sqlite3
     from contextlib import closing
     from types import SimpleNamespace
@@ -215,7 +337,7 @@ def select_pairs(job, helper):
     import prior_pose_refine as api
 
     work = job / "refined/work"
-    prior = job / "prior/sparse/0"
+    prior = _prior_path(job, panorama)
     frames = api.read_images(prior)
     names = [f["name"] for f in frames]
     db = (work / "database.db").as_uri() + "?mode=ro"
@@ -227,8 +349,27 @@ def select_pairs(job, helper):
     centers = np.stack([-f["R"].T @ f["t"] for f in frames])
     steps = np.linalg.norm(np.diff(centers, axis=0), axis=1)
     if not np.any(steps > 1e-8):
+        if panorama:
+            (work / "pairs.json").write_text(json.dumps(dict(skip="insufficient_motion")), encoding="utf-8")
+            return
         raise ValueError("Pose refinement requires camera translation.")
+    if panorama and sum(n >= 20 for n in counts.values()) < .6 * len(names):
+        (work / "pairs.json").write_text(json.dumps(dict(skip="insufficient_support")), encoding="utf-8")
+        return
     step = float(np.median(steps[steps > 1e-8]))
+    # Covisibility uses prior coordinates. COLMAP may match a larger image.
+    _, w, h, _ = api.read_cameras(prior)[frames[0]["camera_id"]]
+    cell = max(1, round(20 * max(w, h) / max(width, height)))
+    if panorama:
+        # The simultaneous views change orientation abruptly by design.
+        # Use the upstream covisibility defaults and a scale-relative alignment threshold.
+        output = work / "pairs.txt"
+        api.cmd_select_pairs(SimpleNamespace(prior=prior, out=output, top_k=25, seq=3,
+                                             cell=cell, max_points=400000))
+        summary = dict(frames=len(names), selected=len(output.read_text().splitlines()),
+                       tolerance=.7 * step, face_edge=max(w, h))
+        (work / "pairs.json").write_text(json.dumps(summary), encoding="utf-8")
+        return
     angles = np.stack([f["R"] for f in frames])
     turns = angles[:-1] @ angles[1:].transpose(0, 2, 1)
     change = Rotation.from_matrix(turns[1:] @ turns[:-1].transpose(0, 2, 1))
@@ -236,9 +377,6 @@ def select_pairs(job, helper):
     abrupt = (jumps > max(.25 * step, 5 * np.median(jumps))) | (np.rad2deg(change.magnitude()) > 3)
     hard = {name for name in names if counts[name] < 1500}
     hard.update(names[i + 1] for i in np.flatnonzero(abrupt))
-    # Prior intrinsics describe model images. COLMAP sees the higher-resolution crop.
-    _, w, h, _ = api.read_cameras(prior)[frames[0]["camera_id"]]
-    cell = max(1, round(20 * max(w, h) / max(width, height)))
 
     def candidates(k, seq):
         output = work / f"pairs-{k}.txt"
@@ -263,7 +401,9 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1] == "photos":
         prepare_photos(Path(sys.argv[2]), Path(sys.argv[3]))
-    elif sys.argv[1] == "pairs":
-        select_pairs(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif sys.argv[1] == "project":
+        project_for_matching(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif sys.argv[1] in ("pairs", "panorama-pairs"):
+        select_pairs(Path(sys.argv[2]), Path(sys.argv[3]), panorama=sys.argv[1] == "panorama-pairs")
     else:
         raise ValueError("Unknown refinement stage.")

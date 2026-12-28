@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Disk-backed arrays and reusable predictions for ordered perspective captures."""
+"""Disk-backed arrays and reusable predictions for ordered captures."""
 
 from hashlib import sha256
 import os
@@ -22,7 +22,7 @@ def array(shape, dtype, directory=None):
         return np.memmap(stream, mode="w+", dtype=dtype, shape=shape)
 
 
-def describe(rgb):
+def describe(rgb, *, group=1):
     """Rate links to adjacent captures without changing their order."""
     digests, previews, texture = [], [], []
     for frame in rgb:
@@ -31,9 +31,12 @@ def describe(rgb):
         gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
         texture.append(cv2.Laplacian(gray, cv2.CV_32F).var())
         previews.append(cv2.resize(gray, (12, 8), interpolation=cv2.INTER_AREA))
-    delta = np.abs(np.diff(np.asarray(previews, dtype=np.float32), axis=0)).mean(axis=(1, 2))
+    # Measure changes between the same direction at adjacent timestamps.
+    previews = np.asarray(previews, dtype=np.float32).reshape(-1, group, 8, 12)
+    delta = np.abs(np.diff(previews, axis=0)).mean(axis=(1, 2, 3))
     similarity = np.exp(-delta / max(1., np.median(delta)))
-    quality = np.log1p(texture) * np.minimum(np.r_[1., similarity], np.r_[similarity, 1.])
+    links = np.minimum(np.r_[1., similarity], np.r_[similarity, 1.])
+    quality = np.log1p(texture) * np.repeat(links, group)
     return digests, quality
 
 

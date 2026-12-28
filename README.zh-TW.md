@@ -11,51 +11,54 @@
 <table>
   <tr>
     <th width="33%">照片 · LoopMap</th>
-    <th width="33%">360° 影片 · Studio SLAM</th>
-    <th width="33%">追蹤進度</th>
+    <th width="33%">360° 影片 · LoopMap</th>
+    <th width="33%">Studio SLAM 追蹤進度</th>
   </tr>
-  <tr>
+  <tr valign="top">
     <td><a href="docs/media/panel-guide.zh-TW.png"><img src="docs/media/panel-guide.zh-TW.png" alt="選擇照片資料夾並啟用姿態精修"></a></td>
-    <td><a href="docs/media/panel-video.zh-TW.png"><img src="docs/media/panel-video.zh-TW.png" alt="MAX2 完整影片，2K、每秒 10 幀並啟用智慧選幀"></a></td>
+    <td><a href="docs/media/panel-video.zh-TW.png"><img src="docs/media/panel-video.zh-TW.png" alt="完整 MAX2 影片啟用姿態精修，348 張全景，預估 2,088 個視角"></a></td>
     <td><a href="docs/media/panel-slam.zh-TW.png"><img src="docs/media/panel-slam.zh-TW.png" alt="SLAM 進度、處理速度、預估剩餘時間與最近紀錄"></a></td>
   </tr>
 </table>
 
-1. **選擇來源**。選取按拍攝順序排列且畫面重疊的照片、影片、全景照片序列，或包含多部視野重疊的一般影片資料夾。
-2. **選擇引擎**。照片與一般影片預設使用 **LoopMap**。使用 [LoopMap 或 VGGT-Omega](docs/setup.zh-TW.md#本機模型) 前，請閱讀[模型條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)並勾選 **確認研究用途**。使用預設權重時，**本機權重檔** 可留白，也可另選[姿態精修](docs/setup.zh-TW.md#姿態精修)。
-3. **開始重建**。全景素材預設使用 **Studio SLAM**，建議先用 **完整影片** 和 **智慧選幀**。若想邊播放邊檢查，可選 **即時追蹤** 或 **檢查遮罩** 進入 Studio Capture。[SLAM 設定與輸出](docs/setup.zh-TW.md#studio-slam)
-4. **檢查並訓練**。若原專案仍為空白，結果會自動載入。否則請開啟空白專案並按 **匯入資料集**。檢查相機與點雲，OPENCV 相機請啟用 **去畸變**，確認後按 **開始訓練**。
+1. **來源與引擎**。選下表的來源。使用 [LoopMap 或 VGGT-Omega](docs/setup.zh-TW.md#本機模型) 時，先閱讀[模型條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)，再勾選 **確認研究用途**。
+2. **範圍與重建強化**。預設使用全部照片或完整影片。使用任一本機模型時，四種來源都可選 **重建強化 → 姿態精修**。[prior-pose-refine](docs/setup.zh-TW.md#姿態精修) 直接使用影像和模型預測的軌跡。
+3. **開始重建**。結果會自動載入同一個空白專案。若已切換專案，請在空白專案按 **匯入資料集**。
+4. **檢查與訓練**。確認相機軌跡、點雲及涵蓋範圍。OPENCV 相機若出現提示，請按 **啟用畸變校正**。準備好後按 **開始訓練**。
 
-**MAX2 全片實測** · 173.7 秒 · 2K，每秒 10 幀 · RTX 5070。三次測試的資料集準備時間中位數從 88.09 秒降至 **67.42 秒**，中間檔減少 78.5%。[視角數、PSNR 與設備](docs/design.zh-TW.md#studio-slam-實測)
+| 來源 | 輸入 | 本機模型的取樣方式 |
+| --- | --- | --- |
+| 照片 | 按拍攝順序編號的 JPG 等照片 | 全部或前 N 張 |
+| 影片 | 一部一般影片 | 全片、指定時間或前 N 幀，可調幀率 |
+| 360° 照片 | 已拼接的 2:1 全景照片 | 全部或前 N 張，每張六個視角 |
+| 360° 影片 | 2:1 影片或 MAX2 `.360` | 同影片，每幀六個視角，MAX2 可選八個避縫視角 |
+
+**全景預設為 [Studio SLAM](docs/setup.zh-TW.md#studio-slam)**。若想直接預測軌跡，請改選 **LoopMap**。視角數超過 96 會自動分批，訓練資料中每個視角只保留一次。[取樣與批次預估](docs/setup.zh-TW.md#選擇範圍)
+
+**Studio SLAM 全片實測** · MAX2，173.7 秒 · 2K，每秒 10 幀 · RTX 5070。三次測試的資料集準備時間中位數從 88.09 秒降至 **67.42 秒**，中間檔減少 78.5%。[視角數、PSNR 與設備](docs/design.zh-TW.md#studio-slam-實測)
+
+**360° 姿態精修** · 同一段 173.7 秒的影片，使用 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c)。PSNR 取三個訓練種子的平均，限同一列比較。留測影像參與幾何估計，未參與 3DGS 訓練。
+
+| 引擎 | 留測視角 | 原始 | 精修後 | 額外準備 |
+| --- | ---: | ---: | ---: | ---: |
+| [LoopMap](docs/design.zh-TW.md#loopmap-360-實測) | 174 | 23.385 dB | **24.056 dB** | 152.7 秒 |
+| [Studio SLAM](docs/design.zh-TW.md#360-精修實測) | 138 | 23.390 dB | **23.852 dB** | 40.8 秒 |
+
+[另測 29 個全新時間點](docs/design.zh-TW.md#loopmap-360-實測) · 影像完全未參與重建或訓練。內插相機姿態後，LoopMap 精修前後的 PSNR 為 19.804 → 19.764 dB，LPIPS 為 0.305 → 0.298（越低越好）。
 
 <details>
-<summary><strong>面板參數與預設值</strong> · 來源、引擎、重建強化、取樣範圍和操作按鈕</summary>
+<summary><strong>面板設定與預設值</strong></summary>
 
-以下是初次開啟 Capture Bridge 的預設值。面板會依來源與引擎顯示適用的欄位。
-
-| 素材與重建 | 預設值 | 如何選擇 |
+| 控制項 | 預設值 | 用途 |
 | --- | --- | --- |
-| **來源** | **照片** | 一般錄影選 **影片**，全景素材選 **360° 照片** 或 **360° 影片**。多部一般影片可選 **多部影片資料夾**。已有重建結果可選 **COLMAP 資料集**。 |
-| **資料夾** 或 **檔案** | 空白 | 按 **瀏覽**。照片請選含有至少兩張重疊影像的資料夾。程式只讀取這一層的支援檔案，按檔名自然排序，例如 2 排在 10 前面。影片請選單一檔案。 |
-| **自訂輸出** | 關閉 | **輸出位置** 預設在來源旁。若要改用其他磁碟，開啟此項並指定 **工作目錄**。請放在來源資料夾之外。重用相符批次時請選同一工作目錄。 |
-| **引擎** | 依來源決定 | LoopMap 每批推論四輪。**VGGT-Omega** 每批推論一次並估算深度信心值。**Studio SLAM** 使用 Studio 的追蹤器。安裝其他模型外掛後可能出現更多選項。 |
-| **確認研究用途** | 未勾選 | 先閱讀所選模型的條款，確認用途符合後再勾選。兩款本機研究模型需分別確認。 |
-| **本機權重檔** | 空白 | 留白會使用預設位置的權重。要改用其他位置時，請選擇符合所選模型版本的權重檔。 |
-| **重建強化** | **關閉** | 初次預覽選 **關閉**。**RoMa v2 補點** 固定相機姿態，只加入通過驗證的點。**姿態精修** 同時準備最多四張高解析照片，再用 COLMAP 調整相機並合併點雲，限一般照片與影片，需要同一鏡頭拍攝的至少三張重疊影像。 |
-
-全景與多部影片的設定請參閱 [Studio SLAM](docs/setup.zh-TW.md#studio-slam)。以下取樣設定適用於 LoopMap 與 VGGT-Omega。
-
-| 取樣與進度 | 預設值 | 影響 |
-| --- | --- | --- |
-| **起點（秒）** | 0 | 從影片中的指定秒數開始取樣。請輸入 0 或正整數。 |
-| **取樣幀率** | 每秒 2 幀 | 每秒可取 1 到 30 幀，最高為影片原始幀率。移動快時可調高以增加重疊，移動慢時可調低以減少處理量。 |
-| **進階設定 → 影格上限** | **全部** | 使用所有支援的照片，或依指定幀率取樣到片尾。選 **自訂** 會取前 N 張。面板開啟期間會依模型分別記住照片與影片的設定。 |
-| **最多影格數** | 切換到 **自訂** 時為 100 | 最少 2 張。若從第 0 秒開始、每秒取 2 幀、上限 60 幀，**預計範圍** 為 0 到 29.5 秒。影片較短時只會取到片尾。 |
-| **自動分批** | 僅顯示 | 每批張數由可用顯存決定。相鄰批次會共用部分影像，輸出時每張只保留一次。 |
-| **360° 影格上限** | 模型可用上限 | 以完整拍攝組數計算。每組全景產生 6 個視角，LoopMap 最多 16 組，VGGT-Omega 最多 4 組。 |
-| **避開 MAX2 接縫** | 關閉 | MAX2 原始影片每組改用 8 個鏡頭視角，會略過部分球面，包含地面。LoopMap 最多 12 組，VGGT-Omega 最多 3 組。 |
-
-**開始重建** 會執行所選引擎。按 **取消重建** 可停止工作，再以相同輸入和工作目錄重跑，可重用已完成的批次。**在 Studio Capture 追蹤影片** 會另開一般影片追蹤流程。**檢查資料集** 驗證既有 COLMAP 資料夾。**匯入資料集** 將結果載入空白專案。按 **開始訓練** 才會依 Studio 目前的設定啟動 3DGS 訓練。
+| 引擎 | 一般素材用 LoopMap，全景用 Studio SLAM | 使用已安裝的模型時，本機權重檔可留白。多部影片資料夾使用 SLAM。 |
+| 範圍 | 全部照片或完整影片 | 指定時間從起點取到終點之前，終點 0 表示取到片尾。影格上限可限制取樣張數。 |
+| 取樣幀率 | 本機模型每秒 2 幀 | 每秒取 1 到 30 幀，最高為原始幀率。 |
+| 預估視角、批次 | 自動計算 | 全景按時間點分組。重疊量和可用顯存會影響批次數。 |
+| 避開接縫 | 關閉 | MAX2 的八個視角會略過部分球面，包含地面。 |
+| 重建強化 | 關閉 | [姿態精修](docs/setup.zh-TW.md#姿態精修)調整相機。RoMa v2 固定相機補點。SLAM 全景另有[六面校正與 LoopMap 補點](docs/setup.zh-TW.md#360-精修)。 |
+| 自訂輸出 | 關閉 | 每次重建另建目錄。重用相符的批次時，請選相同工作目錄。[目錄結構](docs/setup.zh-TW.md#專案目錄) |
+| **預計涵蓋** | 影片設有影格上限時 | 依剩餘片長和原始幀率估算。每秒取 3 幀時，12 幀從首張到末張相隔 3.67 秒。開啟 MAX2 避縫後，共有 96 個視角。 |
 
 </details>
 
@@ -115,8 +118,8 @@ RTX 5070 · LoopMap 17.8 秒 · 精修 11.5 秒 · 3DGS 訓練 127.8 秒
 
 | 模型 | Capture Bridge 推論方式 |
 | --- | --- |
-| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | 每批推論四輪。一般照片與影片自動分批。全景上限為 16 張完整全景或 12 組 MAX2 避縫取景。 |
-| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | 每批推論一次，保留深度信心值。一般照片與影片自動分批。全景上限為 4 張完整全景或 3 組 MAX2 避縫取景。 |
+| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | 每批四輪。全景每批最多 96 個視角，即 16 張六面或 12 張八面。 |
+| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | 每批一輪，保留深度信心值。全景每批最多 24 個視角。 |
 | [自訂模型](docs/design.zh-TW.md) | 提供已校正的影像與 XYZRGB 點，或 COLMAP 資料夾。 |
 
 Capture Bridge 直接在本機執行官方模型。完整全景使用六個重疊視角，MAX2 原檔另可選 [SplatRig 避縫取景](docs/design.zh-TW.md#全景取景)。24 個視角以內使用 512 px 長邊，超過時改用 384 px。請分別申請 [LoopMap](https://huggingface.co/facebook/loopmap) 和 [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) 存取權。
@@ -126,9 +129,9 @@ Capture Bridge 直接在本機執行官方模型。完整全景使用六個重�
 | 工具或操作 | 何時使用 | 功能 |
 | --- | --- | --- |
 | [ffprobe 與 FFmpeg](docs/setup.zh-TW.md#影音工具) | 影片或全景素材 | ffprobe 檢查媒體資訊，FFmpeg 依取樣幀率擷取影片影格。 |
-| [LoopMap、VGGT-Omega](docs/setup.zh-TW.md#本機模型) | 從影像重建 | 估算相機位置、朝向與深度，產生彩色點雲。兩款模型都能自動分批拼接一般照片與影片影格。 |
+| [LoopMap、VGGT-Omega](docs/setup.zh-TW.md#本機模型) | 從影像重建 | 估算相機位置、朝向與深度，產生彩色點雲。兩款模型都能自動分批拼接一般及全景影像。 |
 | Studio SLAM | 長影片、全景或多部影片 | 追蹤相機、選幀並匯出 COLMAP，不需 Meta 權重。 |
-| [prior-pose-refine](docs/setup.zh-TW.md#姿態精修) | 照片或影片選「姿態精修」 | 依相機位置和共視點篩選影像對，精修後合併原始點雲與新點。 |
+| [prior-pose-refine](docs/setup.zh-TW.md#姿態精修) | 一般或全景影像的姿態精修 | 依相機位置和共視點配對，精修相機並對齊原始座標。 |
 | [COLMAP 4.x 命令列工具](docs/setup.zh-TW.md#安裝-colmap) | 搭配 prior-pose-refine | 匹配影像特徵，從多個視角計算 3D 點，再一起調整相機和點的位置。自動使用可用的 CUDA，也支援 CPU 回退。 |
 | [RoMa v2 補點](docs/setup.zh-TW.md#重建強化) | 想保留原相機姿態 | PyCOLMAP 讀取相機姿態，RoMa 配對影像。只加入通過幾何檢查的點。 |
 | COLMAP 資料集 → 檢查資料集 | 已有重建結果 | 檢查含 `images/` 和 `sparse/0/` 的資料夾，無須安裝 COLMAP。 |

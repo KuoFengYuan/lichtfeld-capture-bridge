@@ -4,7 +4,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import tempfile
 
@@ -15,16 +14,25 @@ ENGINES = {"loopmap": "loopmap", "omega": "vggt-omega"}
 VIEWS = {"perspective": 1, "cube": 6, "lens": 8}
 
 
-def frame_limit(layout, requested, engine):
-    """None selects the whole perspective sequence. Preserve complete panorama rigs."""
-    if layout == "perspective" and engine in ENGINES:
-        return requested
-    maximum = (96 if engine == "loopmap" else 24) // VIEWS[layout]
-    return maximum if requested is None else min(requested, maximum)
+def default_limit(layout, engine):
+    """A starting value for the optional frame limit. It never truncates a full source."""
+    if layout == "perspective":
+        return 100
+    return (96 if engine == "loopmap" else 24) // VIEWS[layout]
 
 
 def image_edge(view_count):
     return 384 if view_count > 24 else 512
+
+
+def worker_python():
+    home = Path.home() / ".local/share/lichtfeld-capture-bridge/venv"
+    default = home / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    python = Path(os.environ.get("CAPTURE_BRIDGE_PYTHON", default)).expanduser()
+    if not python.is_absolute() or not shutil.which(str(python)):
+        raise ValueError("Set CAPTURE_BRIDGE_PYTHON to the Python executable in the model environment.")
+    # Preserve the venv symlink. Resolving it would select the base Python instead.
+    return str(python)
 
 
 def runtime(engine, checkpoint, acknowledged, cancel):
@@ -38,24 +46,14 @@ def runtime(engine, checkpoint, acknowledged, cancel):
         raise ValueError(f"Select the authorized local checkpoint {filename}.")
     if not verify(path, size, digest, cancel):
         raise ValueError("Checkpoint size or SHA-256 mismatch. Check the selected model and revision.")
-    home = Path.home() / ".local/share/lichtfeld-capture-bridge/venv"
-    default = home / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    python = Path(os.environ.get("CAPTURE_BRIDGE_PYTHON", default)).expanduser()
-    if not python.is_absolute() or not shutil.which(str(python)):
-        raise ValueError("Set CAPTURE_BRIDGE_PYTHON to the Python executable in the model environment.")
-    # Preserve the venv symlink. Resolving it would select the base Python instead.
-    return str(python), str(path.resolve())
+    return worker_python(), str(path.resolve())
 
 
-def prepare_inputs(mode, source, job, fps, cap, cancel, start):
-    if cap is not None and (not isinstance(cap, int) or cap < 2):
-        raise ValueError("Allow at least two source frames for reconstruction.")
+def prepare_inputs(mode, source, job, fps, cap, cancel, start, *, end=0, status=None):
     if mode in ("photos", "panorama"):
-        files = [p for p in source.iterdir() if p.is_file() and p.suffix.lower() in bridge.PHOTOS]
-        files.sort(key=lambda p: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", p.name)])
-        return [str(p) for p in files[:cap]]
+        return [str(p) for p in bridge.photo_files(source, cap)]
     out = job / "sample"
-    bridge.sample(mode, source, out, fps, cap, cancel, record_indices=True, start=start)
+    bridge.sample(mode, source, out, fps, cap, cancel, record_indices=True, start=start, end=end, status=status)
     return [str(p) for p in sorted((out / "frames").glob("*.jpg"), key=lambda p: int(p.stem))]
 
 
@@ -63,6 +61,13 @@ def _native_helper():
     if "CAPTURE_BRIDGE_REFINE" in os.environ:
         return None
     return Path.home() / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
+
+
+def panorama_helper():
+    helper = _native_helper()
+    if not helper or not helper.is_file() or not shutil.which("colmap"):
+        raise ValueError("360° pose refinement needs the native prior-pose-refine helper and COLMAP.")
+    return helper
 
 
 def enhancement_resource(method, mode):
@@ -86,7 +91,7 @@ def enhancement_resource(method, mode):
 
 
 def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_command, *,
-                   checkpoint, acknowledged, avoid_seams, start, enhancement="none"):
+                   checkpoint, acknowledged, avoid_seams, start, end=0, enhancement="none"):
     status("Verifying local model weights")
     python, path = runtime(engine, checkpoint, acknowledged, cancel)
     resource = enhancement_resource(enhancement, mode)
@@ -97,8 +102,9 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
             raise ValueError("Seam avoidance requires an original MAX2 recording.")
         layout = "lens"
     status("Preparing capture groups")
-    cap = frame_limit(layout, limit, engine)
-    images = prepare_inputs(mode, source, job, fps, cap, cancel, start)
+    if end and (mode not in ("video", "spherical") or limit is not None):
+        raise ValueError("Choose a video and a time range.")
+    images = prepare_inputs(mode, source, job, fps, limit, cancel, start, end=end, status=status)
     if enhancement == "refine" and len(images) < 3:
         raise ValueError("Pose refinement needs three or more single-lens views.")
     views = len(images) * VIEWS[layout]
@@ -124,5 +130,4 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
             run_command(command, job / "enhancement.log", cancel, status=status)
             if (job / "supplemented").is_dir():
                 result = job / "supplemented"
-    status("Validating COLMAP dataset")
     return result

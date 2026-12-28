@@ -27,6 +27,21 @@ def require_empty_project(host):
         raise RuntimeError("Save your work and open an empty project before importing.")
 
 
+def required_lens_action(host):
+    """Mirror Studio's camera check. Other correction modes stay in its training panel."""
+    params = host.optimization_params()
+    if params is None or not params.has_params() or params.undistort or params.gut:
+        return ""
+    scene = host.get_scene()
+    if scene is None or not scene.has_active_distorted_cameras():
+        return ""
+    supported = getattr(scene, "can_undistort_active_cameras", None)
+    if (callable(supported) and supported()
+            and callable(getattr(params, "reconcile_auto_schedule", None))):
+        return "undistort"
+    return "studio"
+
+
 class Workflow:
     def __init__(self):
         self.cancel = threading.Event()
@@ -39,9 +54,11 @@ class Workflow:
         self.generation = None
         self.auto_generation = self.project = self.saved_uuid = None
         self.source_name = ""
+        self.lens_action = ""
         self.history = deque(maxlen=6)
+        self.reconstruction_summary = {}
         self.started = self.finished = None
-        self.views = ""
+        self.views = self.section = self.batch = ""
         self.iteration = self.iterations = self.splats = self.train_seconds = 0
 
     @property
@@ -49,7 +66,7 @@ class Workflow:
         return self.state in ("working", "opening", "loading", "saving", "listing") or self.state in TRAINING_STATES
 
     def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint="",
-                acknowledged=False, avoid_seams=False, start=0, enhancement="none",
+                acknowledged=False, avoid_seams=False, start=0, end=0, enhancement="none",
                 slam=None, preview=False, review=False):
         if self.busy or host.is_training_active():
             raise RuntimeError("Finish the current operation first.")
@@ -64,7 +81,8 @@ class Workflow:
         self.source_name = Path(source).name[:40] if mode != "dataset" else ""
         self.auto_generation = host.get_scene_generation() if self.source_name and empty_project(host) else None
         self.history.clear()
-        self.views = ""
+        self.reconstruction_summary.clear()
+        self.views = self.section = self.batch = ""
         self.iteration = self.iterations = self.splats = self.train_seconds = 0
         self.started, self.finished = time.monotonic(), None
         self.state, self.message = "working", "Starting"
@@ -75,7 +93,7 @@ class Workflow:
             try:
                 result = reconstruct(mode, source, workspace, engine, fps, limit,
                                      self.cancel, status, provider=worker, checkpoint=checkpoint,
-                                     acknowledged=acknowledged, avoid_seams=avoid_seams, start=start,
+                                     acknowledged=acknowledged, avoid_seams=avoid_seams, start=start, end=end,
                                      enhancement=enhancement, slam=slam, preview=preview)
                 if preview:
                     self.events.put(("preview", (result, slam or SlamOptions(), review)))
@@ -172,10 +190,28 @@ class Workflow:
                     and Path(host.project_path() or "").resolve() == self.project)
         return self.generation == host.get_scene_generation()
 
-    def train(self, host):
+    def require_ready(self, host):
         if (self.state != "ready" or not self.matches(host) or host.is_training_active()
                 or host.trainer_state().lower() != "ready"):
             raise RuntimeError("The imported dataset is no longer ready.")
+
+    def enable_undistort(self, host):
+        """An explicit settings change. The user still starts training separately."""
+        self.require_ready(host)
+        if required_lens_action(host) != "undistort":
+            raise RuntimeError("Use the Studio training panel to resolve camera distortion.")
+        params = host.optimization_params()
+        params.undistort = True
+        try:
+            params.reconcile_auto_schedule()
+        except (RuntimeError, ValueError):
+            params.undistort = False
+            raise
+        self.lens_action = ""
+        self.message = "Undistort enabled. Review the training settings."
+
+    def train(self, host):
+        self.require_ready(host)
         if host.training_start_overwrite_conflict() is not None:
             raise RuntimeError("Resolve the output conflict in Studio before training.")
         params = host.optimization_params()
@@ -183,10 +219,8 @@ class Workflow:
             error = params.validate()
             if error:
                 raise RuntimeError(f"Check the Studio training settings. {error}")
-            scene = host.get_scene()
-            if (not (params.undistort or params.gut) and scene is not None
-                    and scene.has_active_distorted_cameras()):
-                raise RuntimeError("Use the Studio training panel to resolve camera distortion.")
+        if required_lens_action(host):
+            raise RuntimeError("Use the Studio training panel to resolve camera distortion.")
         host.start_training()
         self.since = time.monotonic()
         self.state, self.message = "starting", "Starting Gaussian splat training"
@@ -202,6 +236,19 @@ class Workflow:
                 title, _, detail = text.partition(" · ")
                 if title == "Starting local worker":
                     self.views = detail
+                elif title == "Processing section":
+                    self.section = detail.partition(" · ")[0]
+                elif title == "Retrying smaller batches":
+                    self.section = self.batch = ""
+                elif title == "Retrying alignment":
+                    # A denser retry can use a different number of windows per section.
+                    self.batch = None
+                elif title in ("LoopMap batch", "VGGT-Omega batch") and self.batch is not None:
+                    self.batch = detail.partition(" · ")[0]
+                elif title in ("Tracked frames", "Exported views", "Some clips have no exported views",
+                               "Faces aligned", "Poses refined", "Kept original face poses",
+                               "LoopMap points added", "LoopMap skipped"):
+                    self.reconstruction_summary[title] = detail
                 if self.history and self.history[-1][1] == title:
                     self.history.pop()
                 self.history.append((int(when - self.started), title, detail))
@@ -263,6 +310,7 @@ class Workflow:
             self.state, self.message = "prepared", "The scene or output changed. Import again to train."
         elif self.state in TRAINING_STATES:
             self.tick_training(host)
+        self.lens_action = required_lens_action(host) if self.state == "ready" else ""
 
     def tick_training(self, host):
         stats = host.training_get_state()

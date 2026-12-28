@@ -14,10 +14,10 @@ PREVIEWS = {
     "docs/media/wietrznia.webp": "43007b4319b09a489926faf733fb9f2b2e52ac262c980156bc87630797eaadc5",
 }
 GUIDES = {
-    "docs/media/panel-guide.png": "ea511ea884731ddd6d3b0686e22b68c717ea17119f895eb4aaeefd7e3cb2310c",
-    "docs/media/panel-guide.zh-TW.png": "c2a5e31db2910b9b9e4f4b47fa8a98366b0e976dd7829c7b5a97752c7be26039",
-    "docs/media/panel-video.png": "794777ebf6af4e08cb94d2882f86df6a7a2f6bb4f77aa94f36c8e58c86286c75",
-    "docs/media/panel-video.zh-TW.png": "8e23c28494645798fb02f2eb227c2964c605ddce6e462f07b3f8c728efd027ad",
+    "docs/media/panel-guide.png": "6ebd43ea520909a1482b73cefb1fcde64a57a4e9bcdef0819a0d95c9fd39e8d8",
+    "docs/media/panel-guide.zh-TW.png": "b89791f841dc3347761af2960ac19813992ef1c348101235c6e63de75462a217",
+    "docs/media/panel-video.png": "cf357994a281c9c476b69846c7b4f95088e62b9003dcfffb1e2548f75f9a4cd1",
+    "docs/media/panel-video.zh-TW.png": "25d3c799118f70e5b0ece2d0816f973b451533eb8639080d3d4a794226ffeaf9",
     "docs/media/panel-slam.png": "06a5908ae467ace5e82738301dbcd96c1fd24a99c1f4ffa8e2c39789906f3385",
     "docs/media/panel-slam.zh-TW.png": "30724777d63053d381bf4ba92be2ca412f64f5bd597a65d94a2f76649e76f69e",
 }
@@ -26,11 +26,14 @@ FILES = (
     "pyproject.toml", "__init__.py", "bridge.py", "reconstruction.py", "workflow.py",
     "commands.py", "capture_media.py", "slam.py", "slam_progress.py", "preview.py",
     "panels/main_panel.rml", "panels/main_panel.rcss", "panels/main_panel.theme.rcss",
-    "panels/__init__.py", "panels/main_panel.py", "panels/summary.py", "panels/localization.py",
-    "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/batching.py", "worker/sequence.py", "worker/geometry.py",
-    "worker/enhance.py", "worker/native_refine.py",
+    "panels/__init__.py", "panels/main_panel.py", "panels/estimate.py", "panels/summary.py", "panels/localization.py",
+    "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/image_io.py",
+    "worker/planning.py", "worker/batching.py", "worker/sequence.py", "worker/geometry.py",
+    "worker/enhance.py", "worker/native_refine.py", "worker/panorama.py", "worker/rig.py",
+    "worker/calibration.py", "worker/depth_fusion.py", "worker/prior.py", "worker/progress.py",
     "models.py", "providers.py", "LICENSE", "package_plugin.py",
-    "tests/test_geometry.py", "tests/test_batching.py", "tests/test_bridge.py", "tests/test_slam.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
+    "tests/test_geometry.py", "tests/test_batching.py", "tests/test_bridge.py", "tests/test_slam.py",
+    "tests/test_panorama.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
     "README.md", "README.zh-TW.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.zh-TW.md",
     "docs/design.md", "docs/design.zh-TW.md", "docs/setup.md", "docs/setup.zh-TW.md",
 )
