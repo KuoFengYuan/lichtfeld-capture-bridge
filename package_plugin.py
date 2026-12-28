@@ -24,7 +24,7 @@ GUIDES = {
 FILES = (
     *GUIDES,
     "pyproject.toml", "__init__.py", "bridge.py", "reconstruction.py", "workflow.py",
-    "commands.py", "capture_media.py", "slam.py", "slam_progress.py", "preview.py",
+    "commands.py", "job_files.py", "capture_media.py", "slam.py", "slam_progress.py", "preview.py",
     "panels/main_panel.rml", "panels/main_panel.rcss", "panels/main_panel.theme.rcss",
     "panels/__init__.py", "panels/main_panel.py", "panels/estimate.py", "panels/summary.py", "panels/localization.py",
     "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/image_io.py",

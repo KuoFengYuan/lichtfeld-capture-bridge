@@ -277,7 +277,9 @@ flight.mp4.lichtfeld/
       flight.mp4-<run>.licht
 ```
 
-This example uses a local model with at most one enhancement. Studio lists the new `.licht` in Projects. Existing search filters may hide it. Studio opens the result only if the same empty project is still available. Otherwise save your work, open an empty project and click **Import dataset**. **Check dataset** stays manual. Only **Start training** launches training. Failed or cancelled runs may retain diagnostics.
+This example uses a local model with at most one enhancement. Studio lists the new `.licht` in Projects. Existing search filters may hide it. Studio opens the result only if the same empty project is still available. Otherwise save your work, open an empty project and click **Import dataset**. **Check dataset** stays manual. Only **Start training** launches training.
+
+Once pose refinement passes validation, the bridge deletes COLMAP’s database and intermediate models from `refined/work/`. Logs, `timing.json` and `pairs.json` stay. Failed, cancelled or rejected refinements keep every file. If Studio closes during a run, the next **Reconstruct** in the same workspace removes that run’s temporary folders, database and models. Runs still active in another Studio window and runs from earlier versions stay untouched.
 
 **Poses refined** confirms that the dataset passed validation. For panoramas, check **Recent activity** for the number of updated poses. In the [180-JPG panel run](design.md#capture-bridge-040), 976 of 1,080 poses changed. Studio kept all 1,080 views for training.
 

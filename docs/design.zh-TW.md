@@ -27,6 +27,8 @@
 
 關閉 Studio 也會結束作業。Studio [結束時不會收尾 Python](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/runner.cpp#L1583)，也不會先卸載外掛，因此外掛無法在那時停止獨立程序。[每個指令](../commands.py)改由作業系統在 Studio 程序結束時觸發的守護機制負責，當機時同樣有效。Linux 上由一個小型 `/bin/sh` 程序等待來自 Studio 的管線，管線關閉後結束該指令的程序群組。Windows 則以[工作物件](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)結束指令及其子程序。
 
+[執行中的作業](../job_files.py)也會鎖住自己資料夾裡的標記檔。Studio 程序結束時，作業系統會釋放鎖，但標記檔會留下。同一工作目錄的下一個作業若能鎖住某個標記檔，就表示那次作業已中斷，並[清掉它的暫存檔](setup.zh-TW.md#專案目錄)。標記檔若仍被鎖住，代表作業還在執行。
+
 透視影像依 EXIF 轉正後，中央裁切到相同的 16 像素倍數網格。以有限且大於零的 Z 深度反投影並校正 COLMAP 的半像素偏移。Omega 取點時去除低於信心值第 25 百分位的像素。分層取樣使用固定亂數種子，目標為 16 萬個彩色初始點，每個視角至少取一點。[共用匯出器](../providers.py) 同時發布 PNG 訓練影像、COLMAP 文字格式的 PINHOLE 相機、無軌跡點雲、`depths/` 下的同名浮點 TIFF 與 `captures.json`。可在 Studio 選用深度監督。
 
 ### LoopMap 與 VGGT-Omega 自動分批
