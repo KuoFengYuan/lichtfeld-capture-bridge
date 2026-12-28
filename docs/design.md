@@ -217,6 +217,61 @@ Same [MAX2 recording and RTX 5070](#studio-slam-benchmark), images only. At 2 fp
 
 ## Verification
 
+### Capture Bridge 0.4.0
+
+We installed the ZIP in isolated [Studio 1080732c8](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) sessions on Ubuntu 24.04, RTX 5070 12 GB, Core Ultra 7 265K and 64 GB RAM. In the panel, we chose LoopMap and clicked **Reconstruct**, then **Start training** for 15,000 MRNF steps on all views. Pose refinement was on unless marked off.
+
+| Input | Views | Cache | Prep | Import | Train | Total | Peak GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phone JPGs | 100 | 0/3 | 60.4 | 0.5 | 155.7 | 216.6 | 5.79 |
+| Regular MP4 | 20 | 0/1 | 23.4 | 0.4 | 144.3 | 168.2 | 5.20 |
+| 360° JPGs | 1,080 | 0/40 | 471.9 | 0.6 | 40.4 | 513.0 | 8.13 |
+| 360° MP4 | 144 | 0/3 | 56.0 | 0.5 | 74.2 | 130.7 | 8.10 |
+| MAX2 original | 2,088 | 0/60 | 776.3 | 0.7 | 37.0 | 814.1 | 8.13 |
+| MAX2 replay | 2,088 | 60/60 | 233.5 | 0.8 | 34.2 | 268.5 | 2.58 |
+| Replay · refine off | 2,088 | 60/60 | 76.3 | 0.9 | 34.1 | 111.3 | 2.12 |
+| MAX2 · avoid seams | 2,784 | 0/80 | 1,066.1 | 0.9 | 32.2 | 1,099.2 | 8.14 |
+
+One run per row, times in seconds. Cache shows reused batches / total batches. Preparation includes sampling, reconstruction and pose refinement. Import includes the first save and project listing. Training includes the final save. Totals exclude launch and review. We sampled peak GPU memory every 0.2 s across the device, including desktop use.
+
+The regular MP4 was encoded from the 100 original phone photos and sampled at 3 fps. We derived 180 4K JPGs at 15 fps and a stitched 2K MP4 from the first 12 s of the MAX2 recording. The stitched clip and the full dual-track runs used 2 fps. Each replay linked the 60 predictions from the original run into a fresh workspace.
+
+Training used 1,536 × 1,152 images for phone photos and regular video, 384 × 384 panorama faces and a 1.4M Gaussian cap. Studio recorded 1.00× (163) for phone photos and both MP4s, 3.60× (587) for 360° stills, 6.96× (1,134) for six faces, 9.28× (1,513) for eight views. Parentheses show the Gaussian refinement interval in steps. Compare times within each source.
+
+**Studio schedules** · In this full six-face session, Studio reported 6.96× after we selected a linear schedule through its settings API. We varied `steps_scaler` in separate MRNF runs with 15,000 steps, the same 1.4M cap and three seeds. Only the 3DGS training split excluded the 174 test views.
+
+| Scale | Refine every (steps) | Gaussians | Mean PSNR | Train + evaluate + save |
+| ---: | ---: | ---: | ---: | ---: |
+| 6.96 | 1,134 | 369,519 | 23.948 dB | 33.5 s |
+| 1.00 | 163 | 1,400,000 | 24.100 dB | 70.3 s |
+| 0.50 | 82 | 1,400,000 | 24.347 dB | 84.7 s |
+
+We report the median CLI [`Final splats`](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/training/trainer.cpp#L17113-L17116) count and time. The count can include [pruned slots](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/training/strategies/mrnf.cpp#L1654-L1663). Changing the scale affects several intervals at once. Capture Bridge keeps your Studio settings. [Studio panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/training_panel.py#L2682-L2700) · [Command line](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/core/argument_parser.cpp#L2198-L2213) · [Step scaling](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/core/parameters.cpp#L661-L674)
+
+On 29 unseen timestamps with interpolated poses, scale 6.96 scored 19.808 dB and 0.50 scored 19.782 dB (-0.026 dB). Scale 0.50 had higher PSNR at 13/29 timestamps. Mean LPIPS went from 0.303 to 0.291 (lower is better). Both used 2,088 training views. The same 174 test images were excluded from reconstruction and training.
+
+We also tested reconstruction alone on the stitched clip. With three batches, an empty cache took 38.0 s, two hits took 19.5 s and three hits took 5.4 s. Reusing all 60 batches of the full MAX2 export reproduced all 4,180 files byte for byte. With identical cached predictions and exports, pose refinement added 157.2 s to the replay. GPU training ran again in both cases.
+
+**Seam avoidance** · At the same 29 unseen timestamps, we compared 58 matching 80° front and rear views at 384 px. Six faces with pose refinement scored 19.849 dB and eight scored 19.680 dB. LPIPS was 0.295 and 0.275, respectively (lower is better). Eight views had higher PSNR at 4/29 timestamps. Same held-out protocol and three training seeds as the [LoopMap evaluation](#loopmap-360-benchmark). The test excludes the ground and other missing directions.
+
+<details>
+<summary>Short clips · pose refinement and RoMa v2</summary>
+
+We tested the two 12 s exports above separately. All images informed reconstruction. Within each row, only camera poses changed. Training excluded whole timestamps. MRNF used 384 px faces, 15,000 steps, a linear schedule and a 600,000 Gaussian cap. We averaged PSNR over seeds 42–44. The splits differ between rows.
+
+| Source | Train / test | Updated poses | LoopMap | With refinement | Change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2K MP4 · 2 fps | 126 / 18 | 144/144 | 24.275 dB | 24.656 dB | +0.382 dB |
+| 4K JPG · 15 fps | 960 / 120 | 900/1,080 | 27.556 dB | 27.812 dB | +0.256 dB |
+
+An independent 4K panel run updated 976 poses. Each reconstruction can produce different matches. Both kept all 1,080 views.
+
+[RoMa v2](setup.md#enhancements) · On the first 8 s of the MAX2 original at 2 fps with six faces, plain LoopMap, RoMa points and pose refinement scored 23.456 / 23.416 / 23.848 dB respectively at 6,000 steps. RoMa added 5,151 points in 10.3 s. Only the 3,147 points from training-only pairs entered the comparison. It covered 12 test views at two timestamps and three seeds.
+
+</details>
+
+### Earlier compatibility checks
+
 Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Local files stayed private. PyCOLMAP checked camera centers, image references and depth correspondence.
 
 | Real input | Verified result |

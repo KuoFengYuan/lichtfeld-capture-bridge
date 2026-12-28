@@ -73,7 +73,9 @@ def _progress(data, flow, tr, metrics, step):
     if step:
         n, total = step
         data.update(progress_pct=round(100 * n / total), badge=tr("Step {n} of {total}").format(n=n, total=total))
-    if title in ("LoopMap batch", "VGGT-Omega batch", "Reusing batch") and flow.section:
+    # Loading, inference and cache messages replace the current batch title.
+    in_batch = title in ("Loading model on GPU", "LoopMap refinement", "VGGT-Omega inference", "Reusing batch")
+    if flow.section and (in_batch or title in ("LoopMap batch", "VGGT-Omega batch")):
         metrics.append((tr("Section"), flow.section))
         # All sections in a normal plan have the same size, including the anchor pass.
         section = re.fullmatch(r"(\d+) / (\d+)", flow.section)
@@ -82,6 +84,8 @@ def _progress(data, flow, tr, metrics, step):
             i, count = map(int, section.groups())
             j, size = map(int, batch.groups())
             metrics.append((tr("Overall batch"), f"{(i - 1) * size + j} / {count * size}"))
+    elif in_batch and flow.batch:
+        metrics.append((tr("Overall batch"), flow.batch))
     if flow.views and flow.views != detail:
         parts.append(flow.views)
     data["caption"] = " · ".join(parts)
@@ -93,7 +97,9 @@ def _ready(data, flow, tr, metrics, name, elapsed):
     if flow.state == "done":
         data.update(caption=f"{name} · {flow.iteration:,} / {flow.iterations:,}",
                     ready=flow.message == "Training complete", alert=flow.message == "Training failed")
-        metrics.extend([(tr("Training"), clock(flow.train_seconds)), (tr("Splats"), f"{flow.splats:,}")])
+        if flow.total_seconds is not None:
+            metrics.append((tr("Total"), clock(flow.total_seconds)))
+        metrics.extend([(tr("Train"), clock(flow.train_seconds)), (tr("Splats"), f"{flow.splats:,}")])
         return
     if flow.state == "ready" and flow.lens_action:
         data.update(ready=False, title=tr("Choose lens correction"))
@@ -115,6 +121,8 @@ def _ready(data, flow, tr, metrics, name, elapsed):
             outcomes.append(tr(title))
             if title == "Kept original face poses" and detail:
                 outcomes.append(tr(detail))
+        if title == "RoMa extra points":
+            outcomes.extend((tr(title), detail))
         if title == "LoopMap points added":
             outcomes.append(tr("+{n} LoopMap points").format(n=detail))
         if title == "LoopMap skipped":

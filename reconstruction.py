@@ -258,4 +258,7 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
     if worker:
         result = _enhance_panorama(worker, result, job, capture, cancel, status,
                                    setup_seconds=setup_seconds, engine=engine)
+    elif not native and enhancement == "refine":
+        # Grouped cameras report their own accepted or rejected corrections above.
+        status("Poses refined")
     return result, job

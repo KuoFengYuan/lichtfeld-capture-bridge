@@ -58,12 +58,28 @@ class Workflow:
         self.history = deque(maxlen=6)
         self.reconstruction_summary = {}
         self.started = self.finished = None
+        self._import_started = self.import_seconds = None
         self.views = self.section = self.batch = ""
+        self.cache_hits = 0
         self.iteration = self.iterations = self.splats = self.train_seconds = 0
 
     @property
     def busy(self):
         return self.state in ("working", "opening", "loading", "saving", "listing") or self.state in TRAINING_STATES
+
+    @property
+    def preparation_seconds(self):
+        if self.started is not None and self.finished is not None:
+            return self.finished - self.started
+        return None
+
+    @property
+    def total_seconds(self):
+        # Count only the successful import and exclude time spent reviewing the scene.
+        preparation = self.preparation_seconds
+        if self.state == "done" and preparation is not None and self.import_seconds is not None:
+            return preparation + self.import_seconds + self.train_seconds
+        return None
 
     def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint="",
                 acknowledged=False, avoid_seams=False, start=0, end=0, enhancement="none",
@@ -83,8 +99,10 @@ class Workflow:
         self.history.clear()
         self.reconstruction_summary.clear()
         self.views = self.section = self.batch = ""
+        self.cache_hits = 0
         self.iteration = self.iterations = self.splats = self.train_seconds = 0
         self.started, self.finished = time.monotonic(), None
+        self._import_started = self.import_seconds = None
         self.state, self.message = "working", "Starting"
 
         def work():
@@ -123,6 +141,7 @@ class Workflow:
     def load(self, host):
         if self.state != "prepared" or host.is_training_active():
             raise RuntimeError("Prepare a dataset and stop active training first.")
+        started = time.monotonic()
         require_empty_project(host)
         validate_dataset(self.dataset)
         self.job.mkdir(parents=True, exist_ok=True)
@@ -133,6 +152,7 @@ class Workflow:
         # Model-derived seed points may have no feature tracks.
         host.load_file(str(self.dataset), is_dataset=True, min_track_length=0,
                        output_path=str(self.output))
+        self._import_started, self.import_seconds = started, None
         self.since = time.monotonic()
         self.state, self.message = "loading", "Waiting for Studio to load the training images"
 
@@ -221,8 +241,8 @@ class Workflow:
                 raise RuntimeError(f"Check the Studio training settings. {error}")
         if required_lens_action(host):
             raise RuntimeError("Use the Studio training panel to resolve camera distortion.")
-        host.start_training()
         self.since = time.monotonic()
+        host.start_training()
         self.state, self.message = "starting", "Starting Gaussian splat training"
 
     def tick(self, host):
@@ -236,6 +256,11 @@ class Workflow:
                 title, _, detail = text.partition(" · ")
                 if title == "Starting local worker":
                     self.views = detail
+                elif title == "GPU":
+                    self.reconstruction_summary[title] = detail.partition(" · ")[0]
+                elif title == "Reusing batch":
+                    # Count each read even when one UI tick processes multiple batches.
+                    self.cache_hits += 1
                 elif title == "Processing section":
                     self.section = detail.partition(" · ")[0]
                 elif title == "Retrying smaller batches":
@@ -247,7 +272,7 @@ class Workflow:
                     self.batch = detail.partition(" · ")[0]
                 elif title in ("Tracked frames", "Exported views", "Some clips have no exported views",
                                "Faces aligned", "Poses refined", "Kept original face poses",
-                               "LoopMap points added", "LoopMap skipped"):
+                               "LoopMap points added", "LoopMap skipped", "RoMa extra points"):
                     self.reconstruction_summary[title] = detail
                 if self.history and self.history[-1][1] == title:
                     self.history.pop()
@@ -310,6 +335,11 @@ class Workflow:
             self.state, self.message = "prepared", "The scene or output changed. Import again to train."
         elif self.state in TRAINING_STATES:
             self.tick_training(host)
+        if self.state == "ready" and self._import_started is not None:
+            self.import_seconds = time.monotonic() - self._import_started
+            self._import_started = None
+        elif self.state == "prepared":
+            self._import_started = self.import_seconds = None
         self.lens_action = required_lens_action(host) if self.state == "ready" else ""
 
     def tick_training(self, host):

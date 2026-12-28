@@ -210,7 +210,7 @@ def supplement(job, weights):
                 for i, (xyz, rgb) in enumerate(added, rec.num_points3D() + 1):
                     print(i, *map(float, xyz), *map(int, rgb), 0, file=file)
             stage.rename(job / "supplemented")
-    report(f"RoMa extra points · {len(added)}")
+    report(f"RoMa extra points · {len(added):,}")
     return summary
 
 

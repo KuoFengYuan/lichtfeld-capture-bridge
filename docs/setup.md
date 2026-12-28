@@ -191,13 +191,13 @@ The standalone sampler now defaults to the full video at 2 fps. For example, `py
 
 For a MAX2 time range, the bridge verifies both tracks, seeks near the first selected timestamp and stops decoding after the last pair. At 7 fps our [173.7 s sample](design.md#loopmap-360-benchmark) yielded 1,216 frames, or 854 for seconds 40–162. This check covered sampling only.
 
-The bar follows the reconstruction steps. **This step** shows progress within sampling or feature matching. For long sequences, **Overall batch** counts across sections. For example, batch 3 of 10 in section 2 of 6 is batch 13 of 60. An alignment retry can change the count, so the panel then shows local progress only. See `model.log` for details. **Cancel reconstruction** stops the job.
+The bar follows the reconstruction steps. **This step** shows progress within sampling or feature matching. **Overall batch** stays visible while loading the model, running inference or reusing a prediction. For long sequences it counts across sections. For example, batch 3 of 10 in section 2 of 6 is batch 13 of 60. An alignment retry can change the count, so the panel then shows local progress only. See `model.log` for details. **Cancel reconstruction** stops the job.
 
 For long sequences, choose a workspace with enough free space for sampled frames, temporary arrays, cached predictions and final images and depth maps. A low sample rate or abrupt cuts can leave too little overlap to align sections.
 
 Our [173.7 s MAX2 run](design.md#loopmap-360-benchmark) at 2 fps produced 2,088 views. LoopMap and pose refinement retained 2.77 GiB of working files and outputs plus 3.16 GiB for 60 cached predictions. Allow extra space for temporary arrays and training projects.
 
-To try a different enhancement or resume after cancellation, choose the **same workspace**, model and inputs. The worker checks the checkpoint, prepares the images and looks for matching predictions in `.capture-bridge-cache/`, even for a single batch. It loads the network onto the GPU only if a batch is missing or invalid. CUDA is still required. Changes to batch boundaries may need new predictions. Alignment and export run again. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
+To try a different enhancement or resume after cancellation, choose the **same workspace**, model and inputs. The worker checks the checkpoint, prepares the images and looks for matching predictions in `.capture-bridge-cache/`, even for a single batch. It loads the network onto the GPU only if a batch is missing or invalid. CUDA is still required. Changes to batch boundaries may need new predictions. Alignment and export run again. When the worker reuses predictions, **Cache hits** shows how many batches it read from the cache, including retries. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
 
 ## Studio SLAM
 
@@ -243,6 +243,8 @@ For Studio SLAM, export at least six panoramas. **Pose refinement** needs [1,000
 
 For both paths, `dataset/` keeps the original export. Studio imports `enhanced/` only if corrections or seeds pass validation. Both use the same PINHOLE pixels. Original depth maps stay with the original poses. Copy either path under **Files**. Check `fusion.json` for changes, skips and timings. Diagnostics are in `setup.log`, `enhancement.log` and `refined/work/`. [Method](design.md#panoramas) · [SLAM measurements](design.md#360-refinement-benchmark)
 
+**Kept original face poses · Correction too large** means the original reconstruction is still available to inspect and train. With 18 consecutive MAX2 panoramas at 15 fps, the median position change across 80 eligible views was 20.7% of the median distance between frames. The [20% limit](../worker/prior.py) preserved all 108 original views. To retry, choose a longer section with camera movement and overlapping views.
+
 ## Inputs
 
 | Source | Requirements |
@@ -275,7 +277,15 @@ flight.mp4.lichtfeld/
       flight.mp4-<run>.licht
 ```
 
-This example uses a local model with at most one enhancement. Studio lists the new `.licht` in Projects. Existing search filters may hide it. Studio opens the result only if the same empty project is still available. Otherwise save your work, open an empty project and click **Import dataset**. **Check dataset** stays manual. Only **Start training** launches training. Failed or cancelled runs may retain diagnostics. Keep run folders private. The request file includes local paths.
+This example uses a local model with at most one enhancement. Studio lists the new `.licht` in Projects. Existing search filters may hide it. Studio opens the result only if the same empty project is still available. Otherwise save your work, open an empty project and click **Import dataset**. **Check dataset** stays manual. Only **Start training** launches training. Failed or cancelled runs may retain diagnostics.
+
+**Poses refined** confirms that the dataset passed validation. For panoramas, check **Recent activity** for the number of updated poses. In the [180-JPG panel run](design.md#capture-bridge-040), 976 of 1,080 poses changed. Studio kept all 1,080 views for training.
+
+**RoMa extra points** shows how many seed points were added. A count of zero keeps the original dataset.
+
+The final panel adds preparation, the successful import and training. Import includes saving and listing the project. Training includes pauses and the final save. Time spent reviewing the scene before training is excluded. **Worker GPU** identifies the device reported by the local model worker, even when it reuses cached batches.
+
+Keep the run folder with the project so Studio can [restore training](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/visualizer/project/project_lifecycle.cpp#L423-L474). Keep both private. The request file includes local paths and Studio can [store edited scripts](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/visualizer/project/session_state.cpp#L2785-L2841) in the `.licht` file.
 
 Studio SLAM writes `studio.log`, `slam.json` and `dataset/` in its run directory. Depending on the source, it may create `clips/`, `panorama.mp4` or `clip.mp4`. Encoding diagnostics go to `encode.log`. In interactive mode, Studio Capture controls the final export.
 
