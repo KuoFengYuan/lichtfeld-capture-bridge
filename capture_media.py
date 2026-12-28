@@ -6,7 +6,6 @@ from fractions import Fraction
 import math
 import os
 from pathlib import Path
-import re
 import shutil
 import tempfile
 
@@ -25,10 +24,6 @@ class Capture:
     start: int = 0
 
 
-def _natural(path):
-    return [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", path.name)]
-
-
 def _video_folder(path, job, cancel, status):
     if not path.is_dir():
         raise ValueError("Select a folder of overlapping perspective videos.")
@@ -40,7 +35,7 @@ def _video_folder(path, job, cancel, status):
             raise ValueError("Use a separate folder for regular video clips. Open 360° recordings individually.")
         if file.suffix.lower() in bridge.VIDEOS:
             clips.append(file)
-    clips.sort(key=_natural)
+    clips.sort(key=bridge.natural_key)
     if len(clips) < 2:
         raise ValueError("Select a folder of overlapping perspective videos.")
     # Give the host only the requested videos. Never import adjacent pose, mask or calibration files.
@@ -151,8 +146,7 @@ def _max2(path, job, fps, limit, start, end, width, cancel, status):
 
 
 def _photos(path, job, fps, width, cancel, status):
-    frames = sorted((p for p in path.iterdir() if p.is_file() and p.suffix.lower() in bridge.PHOTOS),
-                    key=_natural)
+    frames = bridge.photo_files(path)
     if len(frames) < 2:
         raise ValueError("Choose at least two overlapping photos from different positions.")
     ext = frames[0].suffix.lower()

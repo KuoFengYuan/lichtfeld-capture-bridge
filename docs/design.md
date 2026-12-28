@@ -13,7 +13,7 @@ The reference is LichtFeld Studio `1080732c8`. The plugin runs inside Studio wit
 | Capture | [Media preparation](../capture_media.py) and [SLAM export](../slam.py) run off the UI thread. [Interactive preview](../preview.py) hands off to Capture on the UI thread. | [Capture controller](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/controller.py) |
 | Import | `workflow.py` consumes queued results, requests a new output directory and calls `load_file` with `min_track_length=0` to retain untracked seeds. | [Capture handoff](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) |
 | Project | Load into the same empty project. Check paths before calling `project_save_as` and register just the new `.licht`. | [Studio Projects](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
-| Training | Verify the saved project UUID and path (scene generation for unsaved imports), dataset and output paths, trainer readiness, settings and overwrite conflicts. Studio handles pause, stop and saving. | [Training panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/training_panel.py) |
+| Training | Verify the saved project UUID and path (scene generation for unsaved imports), dataset and output paths, trainer readiness, settings and overwrite conflicts. On request, apply Studio’s supported Undistort setting and reconcile its schedule before a separate start action. Studio handles pause, stop and saving. | [Training panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/training_panel.py#L3427-L3474) |
 
 The panel follows [Studio’s UI design language](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/docs/docs/development/ui-design-language.md) and [hybrid panel example](https://github.com/MrNeRF/LichtFeld-Studio/tree/1080732c83ed9340e41ace52ed75515011e94c49/docs/plugins/examples/03_hybrid_plugin). The progress bar follows the current stage using [Studio’s CLI progress](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/app/include/app/slam_cli_progress.hpp) and FFmpeg encoding records. Encoding speed excludes decoder startup. SLAM speed uses rounded terminal counts. Model step numbers mark milestones.
 
@@ -29,17 +29,41 @@ Perspective frames use EXIF orientation and a common centered crop on a 16-pixel
 
 ### Automatic batches for LoopMap and VGGT-Omega
 
-[The planner](../worker/batching.py) checks free CUDA memory before loading the model. On Windows it also checks device-wide free memory when a single GPU is visible to NVIDIA SMI. The smaller reading sets the initial budget. At 384 px, LoopMap starts with 24, 48, 64 or 96 views. VGGT-Omega starts with 12, 24, 48 or 96 views, increasing at 8, 9 and 11 GiB free. At 512 px both start with 12 or 24 views. The larger batch requires 6 GiB free for LoopMap and 9 GiB for VGGT-Omega. A CUDA allocation failure during prediction reduces the budget to two thirds, down to eight views. A retry replans the full sequence and can reuse matching cached predictions.
+The [panel](../panels/estimate.py) reads the folder count or video duration and available GPU memory in the background. It [estimates](../worker/planning.py) unique views and inference passes, including overlap and anchors. Unknown VRAM uses the best-case batch size. The worker checks free CUDA memory before loading weights. On Windows it also checks device-wide free memory for a single GPU and uses the smaller value.
 
-For perspective inputs, **All** passes the complete ordered sequence to the worker. **Custom** limits the total input count independently of the GPU budget. [The sequence helper](../worker/sequence.py) rates sharpness and similarity to adjacent thumbnails. The planner can move an interior anchor to a stronger nearby frame while keeping the endpoints and original order. This heuristic assumes a continuous capture and does not sort unrelated photos by scene.
+| Input | LoopMap views per batch | VGGT-Omega views per batch |
+| --- | --- | --- |
+| 384 px, regular | 24, 48, 64 or 96 at 0, 6, 7 or 10 GiB free | 12, 24, 48 or 96 at 0, 8, 9 or 11 GiB |
+| 384 px, panorama | Same limits rounded down to whole panoramas, 96 from 9 GiB | 24 |
+| 512 px | 12 or 24 from 6 GiB | 12 or 24 from 9 GiB for regular inputs, 24 for panoramas |
 
-Each multi-batch solve uses global anchors and local windows with at least one third overlap. Beyond eight batch lengths (threshold clamped to 128–576 views), the planner solves overlapping sections first and aligns them in a second pass. It estimates a similarity transform from shared depth samples and camera centers, blends rotations and positions in overlaps and emits each requested view once. Each VGGT-Omega depth map keeps the intrinsics and confidence of its own prediction. Scale correction applies to depth only. When alignment fails and a denser plan is possible, the worker retries once with more overlap. It stops on persistent disagreement. Panorama rigs stay in a single inference batch.
+A CUDA allocation failure during inference reduces the budget to about two thirds, down to eight regular views or three complete panoramas where available. A retry replans the sequence and can reuse matching cached predictions.
 
-The worker uses temporary memory-mapped files for perspective RGB inputs above 96 views and for merged depth and confidence arrays. Multi-batch jobs keep completed predictions in the workspace's `.capture-bridge-cache/`. A cache key includes the engine, checkpoint digest, array dimensions, data type and ordered hashes of resized RGB pixels. Incomplete writes never become cache entries. [Workspace and cache management](setup.md#select-a-range).
+**All photos** and **Full video** use the complete ordered sequence. **Frame limit** caps the source count independently of the GPU budget. [The sequence helper](../worker/sequence.py) rates sharpness and similarity between adjacent thumbnails, comparing the same direction in neighboring panoramas. The [planner](../worker/batching.py) can move interior anchors to stronger nearby frames. It preserves both endpoints and assumes a continuous capture.
+
+Each multi-batch solve uses global anchors and local windows with at least one third overlap. Beyond eight batch lengths (threshold clamped to 128–576 views), the planner solves overlapping sections first and aligns them in a second pass. It estimates a similarity transform from shared depth samples and camera centers, blends rotations and positions in overlaps and emits each requested view once. Each VGGT-Omega depth map keeps the intrinsics and confidence of its own prediction. Scale correction applies to depth only. When alignment fails and a denser plan is possible, the worker retries once with more overlap. It stops on persistent disagreement. A panorama stays together in every window. For alignment, the solver samples up to 96 shared views per window pair. All faces of a panorama use the same blend weight and depth source.
+
+The worker uses temporary memory-mapped files for RGB inputs above 96 views, including panoramas, and for merged depth and confidence arrays. The worker saves every completed prediction in the workspace’s `.capture-bridge-cache/`. A single batch and a sequence of windows use the same lookup. The first cache miss loads one model for the rest of the run. A cache key includes the engine, checkpoint digest, array dimensions, data type and ordered hashes of resized RGB pixels. Incomplete writes never become cache entries. [Workspace and cache management](setup.md#select-a-range).
 
 ## Panoramas
 
 [Capture Bridge projection](../worker/geometry.py) uses the [SplatRig directions](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/src/splatrig/panorama.py) as a reference. A 104° six-face cube covers the sphere. MAX2 seam avoidance uses four 80° views per lens, skipping the ground and some side and overhead coverage. Both use twice-resolution ray sampling, horizontal wrap and area downsampling. Each source has one capture ID. Relative rotations are fixed. We require a majority of rig orientations within 30° of the medoid, average those rotations and use the median center. This is a single-center approximation even in seam avoidance mode. Lens labels are preserved. A physical lens separation cannot be inserted directly into unknown-scale poses.
+
+### Direct model refinement
+
+For **LoopMap** and **VGGT-Omega**, the bridge passes the model’s own COLMAP export to [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and COLMAP. No external poses, point cloud or SLAM run are needed. With at least three overlapping panoramas, the [matching stage](../worker/native_refine.py) can reproject the source at up to 768 px for SIFT when the original resolution permits. [Up to four threads](../worker/image_io.py) write training and matching PNGs. View IDs are assigned before encoding.
+
+[Capture checks](../worker/rig.py) verify names, order, projection and all six or eight poses per timestamp against `captures.json` and the request. The [pose filter](../worker/prior.py) below requires at least 60% of faces to pass across the sequence. It rejects median corrections above 1.5° or 20% of the median step. Accepted corrections keep the original PINHOLE pixels, intrinsics and model points. COLMAP runs one triangulation and bundle adjustment round. Extra points serve only for fitting. If feature support or alignment is insufficient, the original export remains available and `fusion.json` records the reason. `eligible` counts qualifying faces. When this count is positive, `median_degrees` and `median_step_fraction` give their median rotation and displacement relative to the median camera step. Depth maps stay with the original cameras in `dataset/`.
+
+### Six-face Studio exports
+
+For Studio SLAM, the [panorama worker](../worker/panorama.py) reads the current [Studio export](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/colmap_export.cpp#L3719-L3728). The [geometry check](../worker/rig.py) groups views by [timestamp and face](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/colmap_export.cpp#L4169-L4171), allowing gaps. Each group must have six coincident centers, fixed relative orientations and one shared square PINHOLE camera. The export keeps the original pixels, intrinsics and SLAM points.
+
+- [Face alignment](../worker/calibration.py) matches [RootSIFT](https://www.robots.ox.ac.uk/~vgg/publications/2012/Arandjelovic12/) features across neighbors and revisits in up to 256 groups. It fits one fixed rotation and translation per face. On roughly one fifth of timestamp pairs reserved for validation, median epipolar error must drop by over 2% and the 90th percentile must stay level or improve. Limits are 1.5° and 15% of the median SLAM step.
+- [Pose refinement](../worker/prior.py) uses [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) to select up to 25 covisible neighbors plus three images on either side. COLMAP uses OPENCV intrinsics for triangulation and bundle adjustment. Faces up to 512 px use one round and larger faces use two. Studio SLAM faces use at most 896 px for SIFT. The exported image size determines the round count. Alignment tolerance is 70% of the median nonzero step. An independent correction needs 20 observations and must stay within 3° and 35% of the median step. At least three faces must qualify per timestamp. From 40 to 160 observations, the worker progressively favors the individual solution over shared motion, damping large shifts and rotations. Added SfM points need two observations and reprojection error below 8 px.
+- [LoopMap points](../worker/depth_fusion.py) uses up to eight windows of eight timestamps, six 256 px views each. Median ratios of camera distances give a local scale. The worker checks focal length, orientation and position agreement, then back-projects [LoopMap Z-depth](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/loopmap/inference.py#L20-L30) with the original SLAM poses. Each candidate needs support at two other timestamps, less than 7% depth disagreement, mean absolute RGB difference below 22/255 and parallax sine above 0.03. Voxel deduplication precedes a 160,000-point cap.
+
+[Setup and controls](setup.md#360-refinement) · Corrections describe virtual faces. Physical lens separation and metric scale remain unknown. Only validated exports reach import. The displayed SLAM RMSE still describes initial tracking.
 
 ## Connect a model
 
@@ -69,6 +93,8 @@ The factory runs on Studio's UI thread. Return promptly. The bridge calls `recon
 | `workspace` | Fresh job folder. Preserve the original capture. |
 | `fps`, `limit` | Requested frame rate and source frame cap. |
 
+Custom `capture_bridge.v1` providers keep their numeric frame limit and manage their own batches. For MAX2 the bridge first projects the selected frames, then passes a `panorama` folder. The full-video and time-range controls apply to Studio SLAM and the two built-in models.
+
 Return a dataset path inside the job folder, or a dictionary with two iterables, `views` and `points`. The latter route writes a text sparse model and copies the images. The provider must convert model coordinates and intrinsics to the following convention. For a camera-to-world pose with rotation R and center C, use the transpose of R and translation −RᵀC.
 
 | Prediction | Required values |
@@ -87,7 +113,9 @@ demo["register"](lf)
 
 ## Optional pose refinement
 
-The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and [COLMAP with automatic CUDA selection](setup.md#install-colmap). It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. Three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
+This section covers regular photos and video. See [panoramas](#panoramas) for the direct model and Studio SLAM paths.
+
+The native adapter on Linux and Windows calls the external helper from [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and [COLMAP with automatic CUDA selection](setup.md#install-colmap). It starts with six covisible neighbors and two adjacent frames on each side. Views with fewer than 1,500 SIFT features or abrupt camera motion retain connections from a wider 25-neighbor graph. For single-lens inputs, three triangulation and bundle adjustment rounds precede alignment. Frames with fewer than 20 observations keep their aligned prior poses. The adapter merges the prior points with the SfM points and retains distorted RGB for one undistortion in Studio.
 
 Both refinement paths [prepare training images](../worker/native_refine.py) in the isolated worker using up to four CPU threads. Filenames and crop sizes are assigned in input order. The panel counts completed photos. COLMAP sees the image folder only once all PNGs are ready. Cancellation removes the temporary files.
 
@@ -150,6 +178,43 @@ A second split compared the same 138 views from 23 timestamps. We scored each re
 
 The Linux panel was checked in nine Studio themes and a 1366 × 780 window. With two unrelated clips, Studio exported views from only one clip and the panel showed **Partial reconstruction**. Training checks covered a 2,500-step run with pause and resume, plus a separate early stop.
 
+### 360° refinement benchmark
+
+Same MAX2 video and RTX 5070 system as above. Capture Bridge 0.4.0 reused the 1,518-view SLAM export. **Pose refinement** improved PSNR by 0.46 dB on average and helped 22/23 timestamps. Adding LoopMap after refinement changed PSNR by +0.06 dB and cost another 28.4 s in preparation.
+
+| 2K · 15,000 steps | PSNR | SSIM | LPIPS ↓ | Extra prep | 3DGS | Est. total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SLAM only | 23.39 dB | 0.8463 | 0.2601 | — | 69.8 s | 136.2 s |
+| Face alignment | 23.59 dB | 0.8519 | 0.2547 | 9.3 s | 69.4 s | 145.1 s |
+| Faces + LoopMap | 23.69 dB | 0.8537 | 0.2453 | 37.5 s | 83.5 s | 187.4 s |
+| Pose refinement | 23.85 dB | 0.8565 | 0.2478 | 40.8 s | 76.8 s | 184.0 s |
+| Poses + LoopMap | 23.91 dB | 0.8572 | 0.2423 | 69.2 s | 85.0 s | 220.5 s |
+
+- **Split** · We held out all six faces at 23 timestamps, trained on 1,380 views and scored all 138 test views at 512 px. MRNF settings as above, seeds 42–44. We averaged full-frame scores across views and seeds. Pose gains ranged from +0.45 to +0.47 dB. Geometry and 55,196 original SLAM points used the whole capture. Added SfM points needed two training observations and training colors. LoopMap used training views only. One scene, no surveyed ground truth.
+- **Cost** · Totals add the same 66.37 s SLAM preparation, one timed enhancement and median training with evaluation and saving. Device-wide peaks for pose refinement, poses with LoopMap and training were 1,637 / 4,172 / 2,714 MiB, sampled every 200 ms including desktop usage.
+- **What helped** · With [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) and [COLMAP CUDA](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2), in a separate three-round trial with seed 42, replacing just the poses gave +0.39 dB and adding just SfM points gave +0.05 dB. A separate check with the original OPENCV solution used matching 480 px crops to exclude undistortion borders (23.39 → 23.90 dB). The plugin keeps PINHOLE views and limits pose changes.
+- **People** · A separate [Mask R-CNN](../THIRD_PARTY_NOTICES.md#optional-enhancements) diagnostic kept 93.0% of pixels (25.83 → 26.30 dB). We used no masks for training or the table above.
+- **4K input** · With seeds 42–44, mean PSNR for SLAM → pose refinement was 22.98 → 23.62 dB. We trained at 512 px using 1,296 views and evaluated 162 views at 27 timestamps. On just the 138 directions and timestamps shared with 2K, 4K pose refinement scored 22.967 → 23.618 dB (+0.651 dB). Each export uses its own reference images.
+- **SIFT size** · On those 4K faces we tested 1,024 / 896 / 768 / 512 px for feature extraction only. Extra preparation took 127.5 / 117.0 / 92.5 / 54.8 s (one run each). Mean PSNR across the same three seeds was 23.627 / 23.614 / 23.591 / 23.534 dB. A fresh run with the 896 px cap took 118.9 s and produced the 4K result above.
+- **Rounds** · Reusing the matches within each split, one, two and three rounds scored 23.842 / 23.867 / 23.849 dB at 2K and 23.541 / 23.609 / 23.637 dB at 4K. The last two rounds took 23.7 s and 31.8 s respectively.
+- **30,000 steps** · Same 2K split and seed 42, SLAM → pose refinement scored 23.51 → 24.01 dB.
+
+## LoopMap 360° benchmark
+
+Same [MAX2 recording and RTX 5070](#studio-slam-benchmark), images only. At 2 fps, [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05) processed 348 panoramas in six sections and 60 overlapping passes of 96 views. It exported all 2,088 views once. [Pose refinement](#panoramas) matched 49,577 pairs at 768 px. Mean PSNR improved by **0.67 dB** across three seeds, with gains at 29/29 held-out timestamps.
+
+| Pipeline | PSNR | SSIM | LPIPS ↓ | Prep | 3DGS | Est. total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LoopMap | 23.385 dB | 0.8289 | 0.2456 | 629.0 s | 46.5 s | 675.5 s |
+| + Pose refinement | 24.056 dB | 0.8482 | 0.2299 | 781.7 s | 46.2 s | 827.9 s |
+
+- **Evaluation** · Four prediction passes per batch. We held out all six faces at every twelfth timestamp starting at the sixth. Studio trained on 1,914 views and evaluated 174 at 384 px, without masks. MRNF, linear schedule, 15,000 steps, 600,000 cap, calibration correction off, seeds 42–44. All inputs informed camera estimation. Both runs used the same intrinsics, RGB and 145,464 training-view seeds. Only the poses changed. The SLAM comparison above uses a different split and resolution.
+- **Time** · One cold reconstruction. The LoopMap time ends at model export. The next row includes dependency checks, [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c), validation and export. Totals add median training, evaluation and save time. Peak device usage including the desktop was 8,367.0 MiB for preparation and 2,166 MiB for training, sampled every 200 ms.
+- **One round** · In a separate trial with the same matches, one and three triangulation and bundle adjustment rounds scored 24.06 and 24.08 dB. The extra rounds took 73.4 s. One round improved PSNR over LoopMap alone at 29/29 held-out timestamps.
+- **Repeatability** · Reusing the same 60 predictions reproduced all 4,180 export files byte for byte. Two cold runs produced identical training images but 14 predictions differed. Each comparison uses a common prediction. The bundle adjustment cost fell from 0.86 to 0.66 px and reached the iteration limit.
+- **Time range** · For the first 8 s at 2 fps, [stopping both tracks after the last selected pair](../bridge.py) cut median extraction from 30.48 s to 2.87 s over three trials each. All 16 JPEGs matched the full decode byte for byte. This excludes inference and training.
+- **Unseen timestamps** · In a separate test, 29 additional frames were absent from reconstruction, refinement and training. We trained on all 2,088 original views. For each new frame, we interpolated centers linearly and rotations with SLERP between the neighboring predictions using presentation timestamps. On 174 new views the same three seeds scored 19.804 → 19.764 dB (-0.040 dB). This includes trajectory interpolation error.
+
 ## Verification
 
 Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Local files stayed private. PyCOLMAP checked camera centers, image references and depth correspondence.
@@ -161,7 +226,7 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 | Phone photos, single perspective sequence | 24 LoopMap and 12 Omega views, each trained for 500 headless steps. |
 | Native Studio SLAM and custom providers | Earlier checks covered phone photos, derived videos, stitched panoramas, MAX2 and a synthetic wall provider. |
 
-The tests establish handoff and training, with no survey ground truth. For longer 360° runs, use Studio SLAM or split local model input into smaller jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+The tests establish handoff and training, with no survey ground truth. Long 360° runs can use Studio SLAM or automatic model batches. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
 
 ## Corridor
 

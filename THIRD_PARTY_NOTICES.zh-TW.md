@@ -56,6 +56,8 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 ## 選用強化功能
 
 - [KuoFengYuan / prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) (MIT) · [COLMAP / PyCOLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD). 輔助程式維持原版並獨立安裝。Linux 與 Windows 共用的 `worker/native_refine.py` 依照上游快速流程，在 COLMAP 自動選擇 CUDA 並支援 CPU 回退、選擇性增加配對，並保留原始鏡頭畸變。
+- 360° 精修沿用上述 KuoFengYuan 的 MIT 輔助程式及 COLMAP，外掛另實作虛擬視角權重、姿態限制和點雲篩選。六面校正用 [OpenCV 4.11 SIFT](https://github.com/opencv/opencv/blob/4.11.0/modules/features2d/src/sift.dispatch.cpp)（Apache-2.0），描述子正規化參考 [Arandjelović 與 Zisserman 的 RootSIFT，CVPR 2012](https://www.robots.ox.ac.uk/~vgg/publications/2012/Arandjelovic12/)。補點呼叫上述 Meta LoopMap，沿用研究模型條款。
+- 僅實驗評分使用 [TorchVision 0.24.1](https://github.com/pytorch/vision/blob/v0.24.1/LICENSE)（BSD-3-Clause）的 [Mask R-CNN ResNet-50 FPN v2，COCO_V1](https://docs.pytorch.org/vision/0.24/models/generated/torchvision.models.detection.maskrcnn_resnet50_fpn_v2.html) 估計人物區域。權重、遮罩及私人錄影皆留在本機。
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). 背景程序改從本機載入模型並在三角化前篩選配對。編碼器另有授權條款。
 
 ## 走廊

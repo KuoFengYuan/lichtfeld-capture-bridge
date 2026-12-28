@@ -11,51 +11,54 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 <table>
   <tr>
     <th width="33%">Photos · LoopMap</th>
-    <th width="33%">360° video · Studio SLAM</th>
-    <th width="33%">Tracking progress</th>
+    <th width="33%">360° video · LoopMap</th>
+    <th width="33%">Studio SLAM progress</th>
   </tr>
-  <tr>
+  <tr valign="top">
     <td><a href="docs/media/panel-guide.png"><img src="docs/media/panel-guide.png" alt="Photo folder with pose refinement enabled"></a></td>
-    <td><a href="docs/media/panel-video.png"><img src="docs/media/panel-video.png" alt="Full MAX2 recording at 2K and 10 fps, with smart keyframes"></a></td>
+    <td><a href="docs/media/panel-video.png"><img src="docs/media/panel-video.png" alt="Full MAX2 recording with pose refinement, 348 panoramas and 2,088 estimated views"></a></td>
     <td><a href="docs/media/panel-slam.png"><img src="docs/media/panel-slam.png" alt="SLAM progress, speed, remaining time and recent activity"></a></td>
   </tr>
 </table>
 
-1. **Choose a source.** Select overlapping photos in capture order, a video, a panorama sequence or a folder of overlapping regular videos.
-2. **Choose an engine.** Photos and regular video open with **LoopMap**. For [LoopMap or VGGT-Omega](docs/setup.md#local-models), read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and confirm **Research use**. Leave **Checkpoint** blank for installed weights. [Pose refinement](docs/setup.md#pose-refinement) is optional.
-3. **Reconstruct.** Panoramas open with **Studio SLAM**. Start with **Full video** and **Smart keyframes**. For interactive playback, choose **Live tracking** or **Review masks** in Studio Capture. [SLAM settings and output](docs/setup.md#studio-slam)
-4. **Inspect and train.** The bridge opens the result in the same empty project. Otherwise, open an empty project and click **Import dataset**. Check cameras and points, enable **Undistort** for OPENCV cameras, then click **Start training**.
+1. **Source and engine.** Choose an input below. For [LoopMap or VGGT-Omega](docs/setup.md#local-models), read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and confirm **Research use**.
+2. **Range and enhancement.** Start with all photos or the full video. With either local model, choose **Enhancement → Pose refinement** for any of the four inputs. [prior-pose-refine](docs/setup.md#pose-refinement) uses the images and predicted path directly.
+3. **Reconstruct.** Studio loads the result in the same empty project. If you switch projects, open an empty project and click **Import dataset**.
+4. **Inspect and train.** Check camera coverage and points. For OPENCV cameras, click **Enable Undistort** if prompted. Click **Start training** when ready.
 
-**Full MAX2 recording** · 173.7 s · 2K at 10 fps · RTX 5070. Median time to a training dataset fell from 88.09 s to **67.42 s** over three runs per path. Intermediate files used 78.5% less space. [View counts, PSNR and hardware](docs/design.md#studio-slam-benchmark)
+| Source | Input | Sampling with local models |
+| --- | --- | --- |
+| Photos | JPGs or other photos in capture order | All or first N photos |
+| Video | One regular recording | Full video, time range or N frames at the selected rate |
+| 360 photos | Stitched 2:1 images | All or first N panoramas, six views each |
+| 360 video | Stitched 2:1 video or MAX2 `.360` | Same video controls, six views per frame or eight with MAX2 seam avoidance |
+
+**Panoramas open with [Studio SLAM](docs/setup.md#studio-slam)**. Select **LoopMap** for direct pose prediction. It splits sequences above 96 views into overlapping batches and exports each view once. [Sampling and batch estimates](docs/setup.md#select-a-range)
+
+**Studio SLAM on MAX2** · 173.7 s · 2K at 10 fps · RTX 5070. Median time to a training dataset fell from 88.09 s to **67.42 s** over three runs per path. Intermediate files used 78.5% less space. [View counts, PSNR and hardware](docs/design.md#studio-slam-benchmark)
+
+**360° pose refinement** · [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) on the same 173.7 s recording. Mean PSNR over three training seeds. Compare within each row. All views informed reconstruction. Held-out views were excluded from 3DGS training.
+
+| Engine | Held out | Original | Refined | Extra prep |
+| --- | ---: | ---: | ---: | ---: |
+| [LoopMap](docs/design.md#loopmap-360-benchmark) | 174 views | 23.385 dB | **24.056 dB** | 152.7 s |
+| [Studio SLAM](docs/design.md#360-refinement-benchmark) | 138 views | 23.390 dB | **23.852 dB** | 40.8 s |
+
+[29 unseen timestamps](docs/design.md#loopmap-360-benchmark) · We excluded these frames from reconstruction and training. With interpolated poses, LoopMap scored 19.804 → 19.764 dB and LPIPS changed from 0.305 to 0.298 (lower is better).
 
 <details>
-<summary><strong>Panel settings and defaults</strong> · Source, engine, enhancements, frame limits, and actions</summary>
+<summary><strong>Panel settings and defaults</strong></summary>
 
-These defaults apply to a fresh Capture Bridge panel. Controls change with the source and engine.
-
-| Capture and reconstruction | Default | What to choose |
+| Control | Default | Effect |
 | --- | --- | --- |
-| **Source** | **Photos** | Choose **Video** for a regular recording. Use **360 photos** or **360 video** for panoramas. Use **Video folder** for multiple regular clips. Choose **COLMAP dataset** to import an existing reconstruction. |
-| **Folder** or **File** | Empty | Click **Browse**. For photos, select a folder containing at least two overlapping views. The worker reads supported files in that folder in natural filename order, such as 2 before 10. For video, select one file. |
-| **Custom output** | Off | **Output** shows the destination beside your source. Enable this option to set **Workspace** on a different drive. Keep it outside the source folder. Use the same workspace to reuse matching batches. |
-| **Engine** | By source | LoopMap runs four passes per batch. **VGGT-Omega** runs one and estimates depth confidence. **Studio SLAM** uses Studio's tracker. Installed providers may add choices. |
-| **Research use** | Unchecked | Confirm only after reviewing the selected model's terms. Each local research model requires its own confirmation. |
-| **Checkpoint** | Empty | Leave blank for the installed weights. To override them, select the verified weight file for the chosen model. |
-| **Enhancement** | **Off** | Use **Off** for a first pass. **RoMa v2 seeds** adds verified points while keeping the cameras fixed. **Pose refinement** prepares up to four high-resolution images at once, then adjusts cameras and merges points using COLMAP. It needs at least three overlapping views from one lens and is available for ordinary photos and video. |
-
-See [Studio SLAM](docs/setup.md#studio-slam) for panorama and multi-clip settings. The following sampling settings apply to LoopMap and VGGT-Omega.
-
-| Sampling and progress | Default | Effect |
-| --- | --- | --- |
-| **Start (s)** | 0 | Start video sampling this many whole seconds into the clip. Use a nonnegative value. |
-| **Sample FPS** | 2 | Select 1 to 30 samples per second, capped at the source rate. Increase it for fast motion. Lower it for slow footage to reduce processing time. |
-| **Advanced → Frame Limit** | **All** | Use every supported photo or every sampled frame through the end of the clip. **Custom** takes the first N inputs. Each model remembers separate photo and video choices while the panel stays open. |
-| **Max frames** | 100 when switching to **Custom** | Enter at least 2. With **Start (s)** at 0, **Sample FPS** at 2 and **Max frames** at 60, **Requested span** shows 0 to 29.5 seconds. A shorter clip yields fewer samples. |
-| **Automatic batching** | Read-only | The GPU budget controls each batch. Overlapping views can appear in several batches. Each input appears once in the output. |
-| **Frame limit** for 360° | Model maximum | Counts complete capture groups. For six faces per panorama, the limits are 16 groups with LoopMap and 4 with VGGT-Omega. |
-| **Avoid MAX2 seams** | Off | For original MAX2 video, use eight lens views per group. This omits parts of the sphere, including the ground. Limits are 12 groups with LoopMap and 3 with VGGT-Omega. |
-
-**Reconstruct** runs the chosen engine. **Cancel reconstruction** stops the job. Run it again with the same inputs and workspace to reuse completed batches. **Track video in Studio Capture** opens a separate tracking session for ordinary video. **Check dataset** validates an existing COLMAP folder. **Import dataset** loads the result into an empty project. **Start training** begins 3DGS training with Studio's current settings.
+| Engine | LoopMap for regular inputs, Studio SLAM for panoramas | Leave Checkpoint blank for installed weights. Video folders use SLAM. |
+| Range | All photos or Full video | Time range excludes End. Set End to 0 to continue to the end of the clip. Frame limit caps the count. |
+| Sample FPS | 2 for local models | Choose 1–30 samples per second, capped at the source rate. |
+| Est. views and Batches | Automatic | Each panorama stays together. Overlap and available GPU memory affect the batch count. |
+| Avoid seams | Off | Eight MAX2 views omit parts of the sphere, including the ground. |
+| Enhancement | Off | [Pose refinement](docs/setup.md#pose-refinement) adjusts cameras. RoMa v2 adds points with fixed poses. SLAM panoramas also offer [face alignment and LoopMap points](docs/setup.md#360-refinement). |
+| Custom output | Off | Each run has its own directory. Reuse the same workspace for matching cached batches. [Project layout](docs/setup.md#project-layout) |
+| **Planned coverage** | Video with Frame limit | The estimate accounts for the remaining duration and source frame rate. At 3 fps, 12 frames span 3.67 s. MAX2 seam avoidance turns these into 96 views. |
 
 </details>
 
@@ -115,8 +118,8 @@ RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
 
 | Model | Capture Bridge inference |
 | --- | --- |
-| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | Four passes per batch. Automatic batches for photos and video. Up to 16 full panoramas or 12 MAX2 seam-safe groups. |
-| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | One pass per batch with depth confidence. Automatic batches for photos and video. Up to 4 full panoramas or 3 MAX2 seam-safe groups. |
+| [LoopMap](https://github.com/facebookresearch/loopmap/tree/551a64e4ec9ec6f1b6e22516589888ed719cee05)<br>4.58 GB | Four passes. Each panorama batch holds up to 96 views, or 16 six-face or 12 eight-view groups. |
+| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6)<br>1B-512 · 4.58 GB | One pass with depth confidence. Up to 24 views per panorama batch. |
 | [Custom model](docs/design.md) | Supply calibrated views and XYZRGB points or a COLMAP folder. |
 
 Capture Bridge runs the official models locally. A full panorama uses six overlapping faces. Original MAX2 footage also supports [SplatRig seam avoidance](docs/design.md#panoramas). The bridge uses a 512 px long edge for up to 24 views and 384 px for larger jobs. Request [LoopMap](https://huggingface.co/facebook/loopmap) and [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) separately.
@@ -126,9 +129,9 @@ Capture Bridge runs the official models locally. A full panorama uses six overla
 | Tool or action | When to use it | What it does |
 | --- | --- | --- |
 | [ffprobe and FFmpeg](docs/setup.md#media-tools) | Video or panoramas | ffprobe checks media properties. FFmpeg extracts video frames at the selected sample rate. |
-| [LoopMap or VGGT-Omega](docs/setup.md#local-models) | Reconstruct from images | Both estimate camera poses and depth to build a colored point cloud. Both models align overlapping batches automatically for photos and video. |
+| [LoopMap or VGGT-Omega](docs/setup.md#local-models) | Reconstruct from images | Both estimate camera poses and depth to build a colored point cloud. Both models align overlapping batches automatically for regular and 360° inputs. |
 | Studio SLAM | Long video, panoramas or overlapping clips | Tracks cameras, selects keyframes and exports COLMAP without Meta weights. |
-| [prior-pose-refine](docs/setup.md#pose-refinement) | **Pose refinement** for photos or video | Selects image pairs using camera positions and shared points. Merges the original and new points after refinement. |
+| [prior-pose-refine](docs/setup.md#pose-refinement) | Pose refinement for regular or panoramic inputs | Selects covisible images and aligns the refined cameras to the original coordinate frame. |
 | [COLMAP 4.x CLI](docs/setup.md#install-colmap) | Alongside prior-pose-refine | Matches features, triangulates 3D points and jointly adjusts cameras and points. Uses CUDA automatically when available, with CPU fallback. |
 | [RoMa v2 seeds](docs/setup.md#enhancements) | Add points while keeping camera poses fixed | PyCOLMAP reads the camera poses. RoMa matches views. Only points that pass geometric checks are added. |
 | COLMAP dataset → Check dataset | Reuse an existing reconstruction | Checks the folder containing `images/` and `sparse/0/`. No COLMAP installation required. |

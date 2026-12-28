@@ -26,6 +26,10 @@ def _detail(part, tr):
         return tr("{n} map points").format(n=part[:-4])
     if part.endswith(" groups"):
         return tr("{n} groups").format(n=part[:-7])
+    if re.fullmatch(r"[\d,]+(?: / [\d,]+)? views", part):
+        return tr("{n} views").format(n=part[:-6])
+    if part.endswith(" pairs"):
+        return tr("{n} pairs").format(n=part[:-6])
     return tr(part)
 
 
@@ -53,7 +57,12 @@ def _progress(data, flow, tr, metrics, step):
     parts = []
     for part in detail.split(" · "):
         if part.endswith("%") and part[:-1].isdigit():
-            data.update(progress_pct=int(part[:-1]), badge=part)
+            if step:
+                # A new extractor or matcher starts at zero. Keep the job bar
+                # on its milestone and label this percentage separately.
+                metrics.append((tr("This step"), part))
+            else:
+                data.update(progress_pct=int(part[:-1]), badge=part)
         elif part.endswith(" fps"):
             metrics.append((tr("Speed"), part))
         elif part.startswith("ETA "):
@@ -64,6 +73,15 @@ def _progress(data, flow, tr, metrics, step):
     if step:
         n, total = step
         data.update(progress_pct=round(100 * n / total), badge=tr("Step {n} of {total}").format(n=n, total=total))
+    if title in ("LoopMap batch", "VGGT-Omega batch", "Reusing batch") and flow.section:
+        metrics.append((tr("Section"), flow.section))
+        # All sections in a normal plan have the same size, including the anchor pass.
+        section = re.fullmatch(r"(\d+) / (\d+)", flow.section)
+        batch = re.fullmatch(r"(\d+) / (\d+)", flow.batch or "")
+        if section and batch:
+            i, count = map(int, section.groups())
+            j, size = map(int, batch.groups())
+            metrics.append((tr("Overall batch"), f"{(i - 1) * size + j} / {count * size}"))
     if flow.views and flow.views != detail:
         parts.append(flow.views)
     data["caption"] = " · ".join(parts)
@@ -77,12 +95,15 @@ def _ready(data, flow, tr, metrics, name, elapsed):
                     ready=flow.message == "Training complete", alert=flow.message == "Training failed")
         metrics.extend([(tr("Training"), clock(flow.train_seconds)), (tr("Splats"), f"{flow.splats:,}")])
         return
+    if flow.state == "ready" and flow.lens_action:
+        data.update(ready=False, title=tr("Choose lens correction"))
     if elapsed and flow.history:
         metrics.append((tr("Preparation"), elapsed))
     if inputs := re.fullmatch(r"\d+ × \d+ = (\d+) \((\d+)px\)", flow.views):
         metrics.insert(0, (tr("Input views"), inputs[1]))
         metrics.append((tr("Input edge"), f"{inputs[2]} px"))
-    for _, title, detail in flow.history:
+    outcomes = []
+    for title, detail in flow.reconstruction_summary.items():
         if title == "Exported views":
             metrics.insert(0, (tr("Views"), detail.split(" · ")[0]))
         if title == "Tracked frames" and (m := re.search(r"([\d.]+ px) RMSE", detail)):
@@ -90,13 +111,23 @@ def _ready(data, flow, tr, metrics, name, elapsed):
         if title == "Some clips have no exported views":
             data.update(alert=True, ready=False, title=tr("Partial reconstruction"),
                         caption=tr("Views from {count} clips. Check overlap and keyframe settings.").format(count=detail))
+        if title in ("Faces aligned", "Poses refined", "Kept original face poses"):
+            outcomes.append(tr(title))
+            if title == "Kept original face poses" and detail:
+                outcomes.append(tr(detail))
+        if title == "LoopMap points added":
+            outcomes.append(tr("+{n} LoopMap points").format(n=detail))
+        if title == "LoopMap skipped":
+            outcomes.append(tr(title))
+    if outcomes:
+        data.update(caption=" · ".join(outcomes))
 
 
 def summary(flow, tr, name, engine, plan, step=None):
     data = empty_summary()
     data.update(source_label=tr("Source"), recon_label=tr("Reconstruction"), train_label=tr("Train"),
                 activity_label=tr("Recent activity"),
-                title=name or tr("New reconstruction"), badge=engine, caption=plan)
+                title=name or tr("New capture"), badge=engine, caption=plan)
     stage = flow.state
     elapsed = clock((flow.finished or time.monotonic()) - flow.started) if flow.started is not None else ""
     metrics = []

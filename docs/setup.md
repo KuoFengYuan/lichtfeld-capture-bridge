@@ -5,7 +5,7 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 ## Install
 
 1. Close [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) before updating. Use a build with plugin API v1, panels and capabilities.
-2. Build 0.3.0 from the [main source tree](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/archive/refs/heads/main.zip). Extract `dist/lichtfeld_capture_bridge.zip` into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it. Preserve local settings and weights when updating.
+2. Build 0.4.0 from the [main source tree](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/archive/refs/heads/main.zip). Extract `dist/lichtfeld_capture_bridge.zip` into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it. Preserve local settings and weights when updating.
 
 | System | Build from source | Plugins folder |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Choose the file under **Checkpoint** or set the variable below and launch Studio
 
 ### Install COLMAP
 
-**Enhancement → Pose refinement** requires the COLMAP 4.x command-line tools. A CPU build works. Skip this step for LoopMap alone or an existing dataset. Native refinement does not require PyCOLMAP.
+**Enhancement → Pose refinement** requires the COLMAP 4.x command-line tools. A CPU build works. Skip this step for LoopMap alone or an existing dataset. Native refinement of regular photos and video works without PyCOLMAP.
 
 For GPU acceleration, put a CUDA build first on `PATH` and check that `colmap -h` reports `with CUDA`. The CPU installation examples below remain supported. The native adapter requests CUDA for SIFT extraction, matching and bundle adjustment (BA). COLMAP may select CPU for BA depending on model size and Ceres support. The panel shows the requested device and any retry. On recognized GPU failures, the adapter keeps the failed log under `refined/work/*.gpu.log`, retries that stage on CPU and uses CPU for the rest of the job. Set `CAPTURE_BRIDGE_REFINE_DEVICE=cpu` before launching Studio to reproduce CPU runs. The default is `auto`.
 
@@ -137,7 +137,7 @@ Confirm that the first path points to `colmap-cli/bin` and the version is 4.1.1.
 
 ### Pose refinement
 
-[Install or build COLMAP](setup.md#install-colmap) first. Use at least three overlapping views from one lens. Run the commands below from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout.
+[Install or build COLMAP](setup.md#install-colmap) first. Use at least three overlapping photos or video frames from one lens, or follow the [360° instructions](#360-refinement). Run the commands below from the [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) checkout.
 
 **Linux**
 
@@ -155,7 +155,7 @@ New-Item -ItemType Directory -Path $dest -Force
 Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
 ```
 
-Leave `CAPTURE_BRIDGE_REFINE` unset. Choose **Enhancement → Pose refinement**. Enable **Undistort** in Studio before training. See `refined/work/` for pair counts and timings.
+Leave `CAPTURE_BRIDGE_REFINE` unset. Choose **Enhancement → Pose refinement**. Regular photos and video may use OPENCV cameras. If prompted, click **Enable Undistort** in Capture Bridge, review the updated schedule and click **Start training**. To use another supported correction, open Studio’s Training panel. The bridge respects an existing Undistort or GUT selection. Panoramas keep their PINHOLE projection. See `refined/work/` for pair counts and timings.
 
 <details>
 <summary>What runs during pose refinement?</summary>
@@ -165,29 +165,43 @@ Capture Bridge runs these [COLMAP commands](https://colmap.github.io/cli.html) a
 | Command | Purpose |
 | --- | --- |
 | `model_converter` | Converts the initial cameras and points to a binary model. |
-| `feature_extractor`, `matches_importer` | Finds distinctive features and matches them across selected image pairs. |
-| `point_triangulator`, `bundle_adjuster` | Reconstructs 3D points and adjusts cameras and points to reduce reprojection error. The bridge repeats this three times. |
+| `feature_extractor`, `matches_importer` | Matches features across selected pairs. Studio SLAM panorama faces use up to 896 px for SIFT. Training images keep their original size. |
+| `point_triangulator`, `bundle_adjuster` | Reconstructs 3D points and adjusts cameras and points to reduce reprojection error. One round for panorama faces up to 512 px, two for larger faces and three for regular images. |
 | `model_aligner` | Aligns the refined model with the original camera positions. |
-| `model_analyzer` | Reports how many images remain registered after the helper merges the point clouds. |
+| `model_analyzer` | Checks how many images remain registered after alignment. |
 
 </details>
 
 ## Select a range
 
-- **Photos** · Number files in capture order. The default **All** uses all supported files directly in the selected folder. Consecutive views need visible overlap.
-- **Video** · Choose **Start (s)** and **Sample FPS**. **All** samples through the end of the file at the requested rate or the source rate, whichever is lower. For example, 10 minutes at 2 fps from the beginning gives about 1,200 samples.
-- **Short runs** · For either local model, open **Advanced → Frame Limit → Custom** and enter **Max frames**. Values of 2 and above are accepted. This keeps the first N eligible views. Choose **All** again for the full sequence. The panel remembers separate choices for each model and input type.
-- **GPU memory** · Both models adjust batch size automatically. If an inference batch runs out of VRAM the worker retries with smaller batches. The model and the smallest batch must still fit.
-- **MAX2** · Select **360 video → LoopMap → Avoid MAX2 seams**. Start at 1 s with 1 fps and a limit of 12 groups for up to 96 views.
-- **During reconstruction** · Watch the batch, stage and elapsed time. Click **Cancel reconstruction** to stop. See `model.log` for details.
+LoopMap and VGGT-Omega share one workflow for regular and 360° media. Pick **Source → Engine → Range → Enhancement** and click **Reconstruct**.
 
-For long sequences, choose a workspace with enough free space for sampled frames, temporary arrays, cached predictions and final images and depth maps. Processing time and disk use grow with the sequence. A low sampling rate or abrupt cuts can leave too little overlap to align the sections.
+Switching between regular and 360° input keeps the selected file or photo folder. **Time range** follows the video when switching between the built-in engines. A local model’s **Frame limit** stays with that model workflow. Studio SLAM shows **Full video** in its place.
 
-To reuse completed batches after a cancellation, run reconstruction again in the **same workspace** with the same model and inputs. The worker can reuse matching predictions in `.capture-bridge-cache/`. It still prepares inputs, loads the model and repeats alignment and export. Different batch boundaries can require new predictions. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
+| Range | What reaches the model |
+| --- | --- |
+| **All photos** | Supported files directly in the folder. Number them in capture order. The bridge reads `frame2` before `frame10`. |
+| **Full video** | Sample the whole recording at **Sample FPS**, capped at the source rate. |
+| **Time range** | Include **Start (s)** and exclude **End (s)**. Use 0 for End to continue to the end of the file. |
+| **Frame limit** | Check and use the first N photos, or take N samples from the video start you choose. Lower N for fewer views. FPS changes the spacing. |
+
+**Est. views** counts each training view once. A 10 s interval at 2 fps gives about 20 frames, 120 six-face views or 160 with **Avoid seams** on MAX2. **Batches** includes global and overlapping passes. LoopMap processes up to 96 views per batch. If **Frame limit** is 12 and **Avoid seams** is on, 12 × 8 gives 96 views at any sampling rate with enough footage. Choose **Full video** to go beyond that limit. If a batch runs out of GPU memory, the worker retries with smaller groups. The model and one minimum-size batch must still fit.
+
+The standalone sampler now defaults to the full video at 2 fps. For example, `python bridge.py spherical tour.360 --output frames --start 5 --end 15 --fps 3` exports the selected interval. Replace `--end 15` with `--limit 12` for at most 12 samples. Use `video` for regular footage.
+
+For a MAX2 time range, the bridge verifies both tracks, seeks near the first selected timestamp and stops decoding after the last pair. At 7 fps our [173.7 s sample](design.md#loopmap-360-benchmark) yielded 1,216 frames, or 854 for seconds 40–162. This check covered sampling only.
+
+The bar follows the reconstruction steps. **This step** shows progress within sampling or feature matching. For long sequences, **Overall batch** counts across sections. For example, batch 3 of 10 in section 2 of 6 is batch 13 of 60. An alignment retry can change the count, so the panel then shows local progress only. See `model.log` for details. **Cancel reconstruction** stops the job.
+
+For long sequences, choose a workspace with enough free space for sampled frames, temporary arrays, cached predictions and final images and depth maps. A low sample rate or abrupt cuts can leave too little overlap to align sections.
+
+Our [173.7 s MAX2 run](design.md#loopmap-360-benchmark) at 2 fps produced 2,088 views. LoopMap and pose refinement retained 2.77 GiB of working files and outputs plus 3.16 GiB for 60 cached predictions. Allow extra space for temporary arrays and training projects.
+
+To try a different enhancement or resume after cancellation, choose the **same workspace**, model and inputs. The worker checks the checkpoint, prepares the images and looks for matching predictions in `.capture-bridge-cache/`, even for a single batch. It loads the network onto the GPU only if a batch is missing or invalid. CUDA is still required. Changes to batch boundaries may need new predictions. Alignment and export run again. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
 
 ## Studio SLAM
 
-For a long recording, choose **Studio SLAM** and keep **Full video**. The tracker reads the whole selected interval. **Smart keyframes** controls which views reach training. Meta checkpoints are optional for this plugin and unused by this engine.
+For a long recording, choose **Studio SLAM** and keep **Full video**. The tracker reads the whole selected interval. **Smart keyframes** controls which views reach training. Only the optional **LoopMap points** step needs Meta weights.
 
 | Control | Default | Effect |
 | --- | --- | --- |
@@ -204,6 +218,31 @@ For a long recording, choose **Studio SLAM** and keep **Full video**. The tracke
 - **Live tracking** opens the recording in [Studio Capture](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) and starts tracking once the projection is ready. **Review masks** opens the mask editor first. Check people, operator and range controls supported by your Studio build. Finish tracking and export in Capture. Use an empty project and close any previous Capture source first.
 - **Video folder** requires at least two overlapping perspective clips. The bridge links video files into a new job folder. Use the same drive if symbolic links are unavailable. Keep the originals in place. Studio owns parallel tracking and submap merging. Unrelated scenes and multiple panoramic clips are outside this mode.
 
+### 360° refinement
+
+Choose **360 photos** or **360 video**, then **Enhancement → Pose refinement**. Use overlapping images with camera movement. Original INSV, **Live tracking** and **Review masks** use Studio’s own workflow.
+
+**LoopMap or VGGT-Omega** · Use at least three panoramas. The model predicts the path from images. [prior-pose-refine](#pose-refinement) and COLMAP adjust the poses directly, keeping the model’s original points. COLMAP runs one round of triangulation and bundle adjustment. It can match at higher resolution than training. This path runs without SLAM.
+
+**Studio SLAM** · The tracker first exports a six-face dataset. The following options apply to **Reconstruct**.
+
+| Option | When to use it | Requirements |
+| --- | --- | --- |
+| **Off** (default) | Check tracking and coverage first | No extra packages |
+| **Face alignment** | Correct fixed offsets across the six faces along the SLAM path | CPU and the Python environment below |
+| **Pose refinement** | Adjust individual views using feature observations and add SfM points | Same environment, [COLMAP](setup.md#install-colmap) and the [prior-pose-refine helper](setup.md#pose-refinement) |
+| **LoopMap points** | Add points verified across timestamps to either refinement | [LoopMap with CUDA](setup.md#local-models), [authorized weights](setup.md#local-checkpoints) and research confirmation |
+
+Use the Python 3.12 environment above. Studio SLAM refinement works without PyTorch or Meta weights when **LoopMap points** is off. Leave `CAPTURE_BRIDGE_REFINE` unset for all 360° refinement.
+
+```text
+python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow pycolmap==4.1.1
+```
+
+For Studio SLAM, export at least six panoramas. **Pose refinement** needs [1,000 prior points](https://github.com/KuoFengYuan/prior-pose-refine/blob/b4529a7ef6870d70ff111ccb4b1462b659343f3c/prior_pose_refine.py#L230-L250) for pair selection. A sparse SLAM map can still use **LoopMap points**.
+
+For both paths, `dataset/` keeps the original export. Studio imports `enhanced/` only if corrections or seeds pass validation. Both use the same PINHOLE pixels. Original depth maps stay with the original poses. Copy either path under **Files**. Check `fusion.json` for changes, skips and timings. Diagnostics are in `setup.log`, `enhancement.log` and `refined/work/`. [Method](design.md#panoramas) · [SLAM measurements](design.md#360-refinement-benchmark)
+
 ## Inputs
 
 | Source | Requirements |
@@ -212,7 +251,7 @@ For a long recording, choose **Studio SLAM** and keep **Full video**. The tracke
 | Video | Single-track MP4, MOV, MKV or AVI. H.264 MP4 tested. Use **Track video in Studio Capture** for native playback tracking. Studio manages this separate session and may download depth weights. |
 | 360 photos | Upright stitched 2:1 images in numeric order. Studio SLAM needs one extension and uses a video intermediate. |
 | 360 video | Upright stitched 2:1 video. Inspect the seam and confirm projection manually. |
-| GoPro MAX2 | Select **360 video** and a compatible dual-track `.360`. Set **Start (s)** for either local model. Studio SLAM supports a full run or a range. Custom providers start at the beginning. |
+| GoPro MAX2 | Select **360 video** and a compatible dual-track `.360`. Choose the full recording or a time range. Local models can also take the first N samples. Custom providers start at the beginning. |
 | Insta360 X5 / X6 | Experimental `.insv` with calibration and companion files in place, **Studio SLAM** only. For model inference export a stitched MP4. |
 | COLMAP dataset | Select a root with `images/` and nonempty cameras, images and points3D tables in `sparse/0/` or `sparse/`, all text or all binary. |
 
@@ -229,7 +268,8 @@ flight.mp4.lichtfeld/
     request.json
     model.log
     enhancement.log         # optional
-    prior/ → refined/dataset/  # prior-pose-refine
+    prior/ → refined/dataset/  # regular pose refinement
+    fusion.json + enhanced/    # accepted 360° refinement
     roma.json + supplemented/  # RoMa
     training-<id>/
       flight.mp4-<run>.licht
@@ -243,13 +283,13 @@ Read `slam.json` for separate media preparation and SLAM export times. Panoramas
 
 ### Enhancements
 
-Keep **Off** for a preview. [Pose refinement](setup.md#pose-refinement) merges the original and SfM points.
+Keep **Off** for a preview. For regular photos and video, native [pose refinement](#pose-refinement) merges the original and SfM points. See [360° refinement](#360-refinement) for panoramas.
 
-For RoMa or the external script only, install [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) with `python -m pip install pycolmap==4.1.1` in the model environment.
+For 360° refinement, RoMa or the external script, install [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) with `python -m pip install pycolmap==4.1.1` in the model environment.
 
-- **External refinement** · Set `CAPTURE_BRIDGE_REFINE` to override the native helper. Without the helper, the bridge looks for [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) on PATH. That script needs Bash 5+ and CUDA-enabled COLMAP 4.x.
+- **External refinement for regular photos and video** · Set `CAPTURE_BRIDGE_REFINE` to override the native helper. Without the helper, the bridge looks for [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) on PATH. That script needs Bash 5+ and CUDA-enabled COLMAP 4.x.
 
-- **RoMa v2 seeds** adds geometrically checked points without changing poses. Install the optional matcher below. `roma.json` records the support counts. Studio opens `supplemented/` if points pass, otherwise the original dataset. Inspect `enhancement.log` if processing fails. The original `dataset/` remains usable.
+- **RoMa v2 seeds** adds geometrically checked points without changing poses. The panel counts completed pairs during feature checks and matching. See `roma.json` for support counts and the setup steps below for installation. Studio opens `supplemented/` if points pass, otherwise the original dataset. Inspect `enhancement.log` if processing fails. The original `dataset/` remains usable.
 
 ```bash
 python -m pip install torchvision==0.24.1 rich tqdm

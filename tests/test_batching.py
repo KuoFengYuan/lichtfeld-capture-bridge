@@ -1,26 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline checks for perspective model batching."""
+"""Offline checks for perspective and grouped panorama model batching."""
 
+from contextlib import nullcontext
+from importlib.util import find_spec
+import json
 from pathlib import Path
+import struct
 import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
 
-try:
-    import cv2
+if all(find_spec(name) for name in ("cv2", "numpy", "PIL", "scipy")):
     import numpy as np
-    from PIL import Image
     from scipy.spatial.transform import Rotation
-except ModuleNotFoundError:
-    np = None
+
+    from worker import batching, planning, predict as inference, sequence
 else:
-    from worker import batching, sequence
+    np = None
 
 
 def scene(ids):
     poses = np.repeat(np.eye(4)[None], len(ids), axis=0)
-    poses[:, :3, :3] = Rotation.from_euler("y", ids * .005).as_matrix()
+    poses[:, :3, :3] = Rotation.from_euler("y", ids[:, None] * .005).as_matrix()
     poses[:, :3, 3] = np.stack((ids * .04, np.sin(ids * .1), ids * .03), axis=1)
     k = np.tile([[22., 0, 12], [0, 21., 8], [0, 0, 1]], (len(ids), 1, 1))
     k[:, 0, 0] += ids * .1
@@ -43,6 +45,65 @@ class Batching(unittest.TestCase):
                 self.assertTrue(len(np.intersect1d(prev, cur)) >= budget // 3)
         self.assertEqual(len(batching.plan(405, 96)), 7)
         self.assertEqual(len(batching.plan(24, 24)), 1)
+
+    def test_batch_estimates_cover_whole_inputs_across_window_and_section_boundaries(self):
+        for group in (1, 6, 8):
+            for budget in (12, 24, 64, 96):
+                capacity = planning.group_capacity(budget, group)
+                threshold = min(576, max(128, capacity * 8)) // group
+                for count in (2, capacity // group, capacity // group + 1, threshold, threshold + 1, 348):
+                    views = count * group
+                    size = planning.section_size(views, capacity, group)
+                    sections = batching.plan(views, size, group=group)
+                    windows = batching.plan(size, capacity, group=group)
+                    self.assertEqual(planning.estimated_batches(views, budget, group), len(sections) * len(windows))
+                    for chunks, total in ((sections, views), (windows, size)):
+                        ids = np.concatenate(chunks)
+                        np.testing.assert_array_equal(np.unique(ids), np.arange(total))
+                        self.assertTrue((ids[::group] % group == 0).all())
+                        self.assertTrue((np.diff(ids.reshape(-1, group), axis=1) == 1).all())
+
+    def test_full_panorama_groups_survive_anchors_sections_and_cuda_retry(self):
+        for width in (6, 8):
+            count = 105 * width
+            calls = []
+            progress = Mock()
+
+            def predict(ids):
+                np.testing.assert_array_equal(ids.reshape(-1, width) % width,
+                                              np.tile(np.arange(width), (len(ids) // width, 1)))
+                calls.append(len(ids))
+                if len(calls) == 1:
+                    raise MemoryError
+                return scene(ids)
+
+            with self.subTest(width=width):
+                actual = batching.run(count, 96, predict, progress, MemoryError, Mock(),
+                                      group=width, quality=np.ones(count))
+                self.assertEqual(calls[0], 96)
+                self.assertLessEqual(max(calls[1:]), 64)
+                self.assertEqual(len(calls) - 1, planning.estimated_batches(count, 64, width))
+                self.assertTrue(any("Processing section" in c.args[0] for c in progress.call_args_list))
+                for array, expected in zip(actual[:3], scene(np.arange(count))[:3]):
+                    np.testing.assert_allclose(array, expected, atol=2e-5)
+                with self.assertRaisesRegex(ValueError, "Incomplete"):
+                    batching.run(count - 1, 96, predict, Mock(), MemoryError, Mock(), group=width)
+
+    def test_overlaps_blend_every_face_at_the_same_weight_and_switch_depth_together(self):
+        for width in (6, 8):
+            ids = [np.arange(7 * width), np.arange(5 * width), np.arange(2 * width, 7 * width)]
+            chunks = []
+            for i, indices in enumerate(ids):
+                poses, k, depth, _ = scene(indices)
+                poses[:, 0, 3] = i
+                depth[:] = i
+                chunks.append(batching._Chunk(indices, poses, k, depth, None))
+            with patch.object(batching, "_align", return_value=[(1, np.eye(3), np.zeros(3))] * 3):
+                poses, _, depth, _ = batching._merge(chunks, 7 * width, group=width)
+            centers = poses[:, 0, 3].reshape(-1, width)
+            np.testing.assert_allclose(centers, centers[:, :1].repeat(width, axis=1))
+            self.assertAlmostEqual(centers[3, 0], 1.5)
+            np.testing.assert_array_equal(depth[:, 0, 0], np.repeat([1, 1, 1, 2, 2, 2, 2], width))
 
     def test_hierarchy_preserves_all_views_and_depth_on_disk(self):
         count = 701
@@ -116,16 +177,81 @@ class Batching(unittest.TestCase):
             self.assertEqual(network.call_count, 6)
             self.assertFalse(list(folder.glob("*.partial")))
 
-    def test_prepare_cache_on_first_split_even_after_single_pass_oom(self):
-        def predict(ids):
-            if len(ids) > 10:
-                raise MemoryError("allocation")
-            return scene(ids)
+    def cached_inference(self, engine, count, factory, *, group=1):
+        # Use distinct RGB pixels so a cache hit must also respect view order.
+        rgb = np.zeros((count, 16, 24, 3), dtype=np.uint8)
+        rgb[:, 0, 0, 0] = np.arange(count)
+        # SciPy's array dispatcher checks torch.Tensor whenever the module is present.
+        gpu = Mock(Tensor=type("Tensor", (), {}))
+        gpu.cuda.OutOfMemoryError = MemoryError
+        gpu.inference_mode.side_effect = nullcontext
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        job = Path(folder.name) / "job"
+        job.mkdir()
+        self.events = []
+        backend = "loopmap_predictor" if engine == "loopmap" else "_omega_predictor"
 
-        prepare = Mock(return_value=(predict, np.ones(21)))
-        output = batching.run(21, 24, predict, Mock(), MemoryError, Mock(), prepare_batches=prepare)
-        prepare.assert_called_once_with(predict)
+        def run():
+            self.events.clear()
+            with (patch.dict("sys.modules", torch=gpu), patch.object(inference, backend, factory),
+                  patch.object(inference, "available_memory", return_value=(12 * 2**30,) * 2),
+                  patch.object(inference, "report", self.events.append)):
+                return inference.infer(engine, "checkpoint", rgb, batchable=True, job=job, group=group)
+
+        return run, job.parent / ".capture-bridge-cache"
+
+    def test_single_batch_cache_reuses_predictions_without_loading_either_model(self):
+        for engine in ("loopmap", "omega"):
+            with self.subTest(engine=engine):
+                poses, k, z, _ = scene(np.arange(12))
+                result = (poses, k, z, z * 2 if engine == "omega" else None)
+                factory = Mock(return_value=Mock(return_value=result))
+                run, folder = self.cached_inference(engine, 12, factory, group=6)
+                first = run()
+                self.assertIn("Loading model on GPU", self.events)
+                cached = run()
+                for value, expected in zip(cached, first, strict=True):
+                    np.testing.assert_array_equal(value, expected)
+                self.assertEqual(factory.call_count, 1)
+                self.assertNotIn("Loading model on GPU", self.events)
+                self.assertIn("Reusing batch · 12 views", self.events)
+                next(folder.glob("*.npz")).write_bytes(b"invalid")
+                run()
+                self.assertEqual(factory.call_count, 2)
+
+    def test_first_split_after_oom_reuses_the_mapper_and_all_completed_windows(self):
+        def network(images):
+            if len(images) > 10:
+                raise MemoryError("allocation")
+            return scene(images[:, 0, 0, 0].astype(int))
+
+        factory = Mock(return_value=network)
+        run, folder = self.cached_inference("loopmap", 21, factory)
+        output = run()
+        self.assertEqual(factory.call_count, 1)
+        self.assertIn("Retrying smaller batches · 9 views", self.events)
         np.testing.assert_allclose(output[0], scene(np.arange(21))[0], atol=2e-5)
+        # Removing just one prediction must trigger only one network evaluation.
+        missing = next(folder.glob("*.npz"))
+        missing.unlink()
+        smaller = Mock(side_effect=network)
+        factory.return_value = smaller
+        with patch.object(batching, "budget_for", return_value=9):
+            run()
+            self.assertTrue(missing.is_file())
+            self.assertEqual(smaller.call_count, 1)
+            run()
+            self.assertNotIn("Loading model on GPU", self.events)
+            self.assertEqual(factory.call_count, 2)
+
+    def test_loading_oom_does_not_retry_batch_sizes_or_publish_a_cache(self):
+        factory = Mock(side_effect=MemoryError("weights"))
+        run, folder = self.cached_inference("loopmap", 32, factory)
+        with self.assertRaisesRegex(RuntimeError, "load the model"):
+            run()
+        self.assertEqual(factory.call_count, 1)
+        self.assertFalse(list(folder.iterdir()))
 
     def test_invalid_cameras_never_become_cache_entries(self):
         rgb = np.zeros((3, 16, 24, 3), dtype=np.uint8)
@@ -186,7 +312,7 @@ class Batching(unittest.TestCase):
         output = batching.run(12, 24, predict, progress, MemoryError, Mock(), engine="omega")
         self.assertIs(output, result)
         predict.assert_called_once()
-        progress.assert_called_once_with("VGGT-Omega inference")
+        progress.assert_called_once_with("VGGT-Omega batch · 1 / 1 · 12 views")
 
     def test_omega_retries_and_keeps_confidence_with_its_depth(self):
         count = 45
@@ -245,7 +371,7 @@ class Batching(unittest.TestCase):
         def inconsistent(ids):
             poses, k, depth, _ = scene(ids)
             if ids[0] > 0:
-                poses[:, :3, :3] = Rotation.from_euler("x", ids * 1.25).as_matrix()
+                poses[:, :3, :3] = Rotation.from_euler("x", ids[:, None] * 1.25).as_matrix()
             return poses, k, depth, None
 
         with self.assertRaises(ValueError):
@@ -284,6 +410,13 @@ class Batching(unittest.TestCase):
 
 
 class NativeRefine(unittest.TestCase):
+    def test_image_writers_reject_sequence_length_errors(self):
+        from worker.image_io import write_images
+
+        for count, message in [(0, "Empty"), (1, "More images"), (3, "Incomplete")]:
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, message):
+                list(write_images(Mock(), iter([(1,), (2,)]), count))
+
     def test_photo_writes_are_bounded_and_published_together(self):
         from worker import native_refine
 
@@ -325,12 +458,17 @@ class NativeRefine(unittest.TestCase):
             save.assert_called_once()
             self.assertFalse(target.exists())
 
-    def simulate(self, *, build="with CUDA", mode="auto", visible="0", fail=None):
+    def simulate(self, *, build="with CUDA", mode="auto", visible="0", fail=None, panorama=False,
+                 projected=False, larger_faces=False, points=500, face_edge=512):
         from worker import native_refine
 
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.job = Path(temp.name)
+        if projected:
+            model = self.job / "dataset/sparse/0"
+            model.mkdir(parents=True)
+            (model / "images.txt").touch()
         self.work = self.job / "refined/work"
         self.commands = {}
         self.events = []
@@ -342,8 +480,16 @@ class NativeRefine(unittest.TestCase):
             log.write_text("")
             if log.stem == "colmap":
                 log.write_text(f"COLMAP 4.3.0 (Commit ABC {build})\n")
+            elif log.stem == "project" and larger_faces:
+                Path(cmd[-1]).mkdir()
             elif log.stem == "pairs":
-                (log.parent / "pairs.json").write_text('{"frames":100,"selected":550,"tolerance":0.01}')
+                pairs = dict(frames=100, selected=550, tolerance=0.01)
+                if panorama:
+                    pairs["face_edge"] = face_edge
+                (log.parent / "pairs.json").write_text(json.dumps(pairs))
+            elif log.stem.startswith("triangulate_"):
+                tri = Path(cmd[cmd.index("--output_path") + 1])
+                (tri / "points3D.bin").write_bytes(struct.pack("<Q", points))
             elif log.stem == "verify":
                 log.write_text("Registered images: 100\n")
             if fail and log.stem == fail[0] and len(self.commands[log.stem]) == 1:
@@ -354,7 +500,84 @@ class NativeRefine(unittest.TestCase):
         with (patch.object(native_refine.shutil, "which", return_value="colmap"),
               patch.dict("os.environ", CAPTURE_BRIDGE_REFINE_DEVICE=mode, CUDA_VISIBLE_DEVICES=visible)):
             native_refine.refine(self.job, "python", self.job / "prior_pose_refine.py",
-                                 cancel, self.events.append, execute)
+                                 cancel, self.events.append, execute, panorama=panorama,
+                                 match_dir=self.job / "matching" if projected else None)
+
+    def test_feature_progress_accepts_partial_lines_and_counts_only_finished_blocks(self):
+        from worker.native_refine import FeatureProgress
+
+        events = []
+        progress = FeatureProgress(events.append, "Extracting features · CUDA")
+        progress(b"info Processed file [2/10]\rProcessed file [6/")
+        progress(b"10]\nnoise\n")
+        progress(b"Processed file [5/10]\nProcessed file [1/0]\n")
+        self.assertEqual(events, ["Extracting features · CUDA · 2 / 10 · 20%",
+                                  "Extracting features · CUDA · 6 / 10 · 60%"])
+        progress = FeatureProgress(events.append, "Matching features")
+        progress(b"Processing block [4/4]", final=True)
+        self.assertEqual(events[-1], "Matching features · 3 / 4 · 75%")
+        progress.complete()
+        self.assertEqual(events[-1], "Matching features · 4 / 4 · 100%")
+
+    def test_panorama_refinement_keeps_virtual_images_untouched_and_returns_an_aligned_prior(self):
+        self.simulate(panorama=True)
+        commands = {stage: cmds[0] for stage, cmds in self.commands.items()}
+        for stage in ("convert", "photos", "project", "merge"):
+            self.assertNotIn(stage, commands)
+        self.assertIn(str(self.job / "dataset/images"), commands["extract"])
+        self.assertIn(str(self.job / "dataset/sparse/0"), commands["restore"])
+        self.assertIn("panorama-pairs", commands["pairs"])
+        self.assertIn(str(self.work / "aligned"), commands["verify"])
+        self.assertIn(str(self.work / "ba0"), commands["align"])
+        self.assertNotIn("triangulate_1", commands)
+
+    def test_large_slam_faces_use_two_refinement_rounds(self):
+        self.simulate(panorama=True, face_edge=1024)
+        extract = self.commands["extract"][0]
+        self.assertEqual(extract[extract.index("--FeatureExtraction.max_image_size") + 1], "896")
+        self.assertIn(str(self.work / "ba1"), self.commands["align"][0])
+        self.assertIn("triangulate_1", self.commands)
+        self.assertNotIn("triangulate_2", self.commands)
+        self.assertIn("Refining poses · 2 / 2 · BA CUDA/CPU", self.events)
+
+    def test_projected_views_convert_the_pose_prior_without_single_lens_cropping(self):
+        self.simulate(panorama=True, projected=True)
+        commands = {stage: calls[0] for stage, calls in self.commands.items()}
+        self.assertIn("project", commands)
+        self.assertNotIn("--FeatureExtraction.max_image_size", commands["extract"])
+        self.assertNotIn("merge", commands)
+        self.assertNotIn("photos", commands)
+        self.assertIn(str(self.work / "ba0"), commands["align"])
+        self.assertNotIn("triangulate_1", commands)
+        self.assertIn("Refining poses · 1 / 1 · BA CUDA/CPU", self.events)
+        self.assertIn(str(self.job / "dataset/sparse/0"), commands["convert"])
+        for stage in ("convert", "centers", "init", "restore"):
+            self.assertIn(str(self.job / "prior/sparse/0"), commands[stage])
+        self.assertIn(str(self.job / "dataset/images"), commands["extract"])
+        self.assertIn("panorama-pairs", commands["pairs"])
+
+    def test_projected_matching_uses_larger_faces_without_changing_refinement_rounds(self):
+        self.simulate(panorama=True, projected=True, larger_faces=True, face_edge=384)
+        for stage in ("extract", "triangulate_0"):
+            command = self.commands[stage][0]
+            self.assertEqual(command[command.index("--image_path") + 1], str(self.job / "matching"))
+        self.assertNotIn("triangulate_1", self.commands)
+        self.assertIn(str(self.work / "ba0"), self.commands["align"][0])
+
+    def test_underconstrained_panorama_refinement_is_distinct_from_runtime_failure(self):
+        from worker.native_refine import InsufficientSupport
+
+        with self.assertRaises(InsufficientSupport):
+            self.simulate(panorama=True, points=19)
+        self.assertNotIn("ba_0", self.commands)
+        for step, text in (("align", "=> Alignment failed"),
+                           ("restore", "restore-prior-poses: only 2 frames have at least 20 observations")):
+            with self.subTest(step=step), self.assertRaises(InsufficientSupport):
+                self.simulate(panorama=True, fail=(step, text, RuntimeError))
+            with self.assertRaises(RuntimeError):
+                self.simulate(panorama=True, fail=(step, "read error", RuntimeError))
+            with self.assertRaises(RuntimeError):
+                self.simulate(panorama=False, fail=(step, text, RuntimeError))
 
     def test_refine_keeps_stages_separate_and_merges_without_second_image_export(self):
         self.simulate()
@@ -363,8 +586,10 @@ class NativeRefine(unittest.TestCase):
         self.assertLess(list(commands).index("matching"), list(commands).index("init"))
         self.assertIn("restore-prior-poses", commands["restore"])
         self.assertIn("merge-points", commands["merge"])
+        self.assertIn(str(self.work / "ba2"), commands["align"])
         self.assertFalse(any("image_undistorter" in cmd for cmd in commands.values()))
         self.assertTrue((self.work / "timing.json").is_file())
+        self.assertNotIn("--FeatureExtraction.max_image_size", commands["extract"])
         self.assertEqual(commands["extract"][-2:], ["--FeatureExtraction.use_gpu", "1"])
         self.assertEqual(commands["matching"][-2:], ["--FeatureMatching.use_gpu", "1"])
         for i in range(3):

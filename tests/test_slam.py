@@ -206,9 +206,143 @@ class CaptureTests(unittest.TestCase):
               patch.object(jobs, "host_command", side_effect=AssertionError),
               patch.object(jobs, "run_slam", side_effect=AssertionError)):
             clip, job = jobs.reconstruct("spherical", str(source), "", "studio", 10, None,
-                                         self.cancel, self.status, preview=True)
+                                         self.cancel, self.status, preview=True, enhancement="rig_loopmap")
         self.assertTrue(clip.panorama)
         self.assertFalse((job / "dataset").exists())
+
+    def test_loopmap_terms_checked_before_preparing_or_running_slam(self):
+        with (patch.object(jobs.bridge, "inspect", return_value={"route": "gopro_eac"}),
+              patch.object(jobs, "host_command", return_value="studio"),
+              patch.object(jobs, "prepare_capture") as prepare,
+              self.assertRaisesRegex(PermissionError, "research terms")):
+            jobs.reconstruct("spherical", str(self.file), "", "studio", 10, None,
+                             self.cancel, self.status, enhancement="rig_loopmap")
+        prepare.assert_not_called()
+
+    def test_unsupported_sources_do_not_launch_panorama_worker(self):
+        for mode, route in (("video", "perspective"), ("spherical", "insta360"), ("photos", "photos")):
+            with (self.subTest(route=route), patch.object(jobs.bridge, "inspect", return_value={"route": route}),
+                  patch.object(jobs, "host_command", return_value="studio"),
+                  patch.object(jobs, "_panorama_worker") as worker,
+                  self.assertRaisesRegex(ValueError, "Unsupported enhancement")):
+                jobs.reconstruct(mode, str(self.file), "", "studio", 10, None,
+                                 self.cancel, self.status, enhancement="prior")
+            worker.assert_not_called()
+
+    def test_local_panorama_models_use_their_own_prior_without_slam_or_external_poses(self):
+        for mode, engine in (("spherical", "loopmap"), ("panorama", "omega")):
+            source = self.root / "dataset"
+            with (self.subTest(engine=engine), patch.object(jobs.bridge, "inspect", return_value={"route": "equirect"}),
+                  patch.object(jobs, "host_command", side_effect=AssertionError),
+                  patch.object(jobs, "run_slam", side_effect=AssertionError),
+                  patch.object(jobs, "_panorama_worker") as setup,
+                  patch.object(jobs, "export_dataset", return_value=source) as predict,
+                  patch.object(jobs, "validate_dataset", side_effect=lambda dataset: dataset),
+                  patch.object(jobs, "_enhance_panorama", return_value=self.root / "enhanced") as refine):
+                args = (mode, str(self.file), str(self.root), engine, 2, 3, self.cancel, self.status)
+                with self.assertRaises(PermissionError):
+                    jobs.reconstruct(*args, enhancement="refine")
+                setup.assert_not_called()
+                predict.assert_not_called()
+                dataset, job = jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                self.assertEqual(dataset.name, "enhanced")
+                self.assertEqual(setup.call_args.args[:2], ("prior", job))
+                self.assertEqual(predict.call_args.args[0], engine)
+                self.assertEqual(predict.call_args.kwargs["enhancement"], "none")
+                self.assertEqual(refine.call_args.args[:4], (setup.return_value, source, job, None))
+                self.assertEqual(refine.call_args.kwargs["engine"], engine)
+
+    def test_short_or_sparse_model_prediction_does_not_launch_colmap(self):
+        source = self.root / "dataset"
+        sparse = source / "sparse/0"
+        sparse.mkdir(parents=True)
+        for groups, points, expected in ((2, 1500, "too_few_captures"), (3, 999, "insufficient_points"),
+                                         (3, 1000, None)):
+            (self.root / "request.json").write_text(json.dumps(dict(images=["file"] * groups)))
+            (sparse / "points3D.txt").write_text("# points\n\n" + "1 2 3 4 5 6 7 8\n" * points)
+            self.assertEqual(jobs._prior_skip_reason(self.root, source, True), expected)
+
+    def test_skipped_enhancement_returns_the_original_and_records_why(self):
+        source = self.root / "dataset"
+        capture = media.Capture(self.file, panorama=True)
+
+        def skip(cmd, log, cancel, status):
+            stats = dict(enhanced=False, calibration=dict(accepted=False, reason="no_gain"),
+                         depth=dict(added=0, reason="gpu_memory"))
+            (Path(cmd[4]) / "fusion.json").write_text(json.dumps(stats))
+
+        with patch.object(jobs, "run_command", side_effect=skip):
+            result = jobs._enhance_panorama((["python", "-I", "worker"], "file", None), source,
+                                            self.root, capture, self.cancel, self.status)
+        self.assertEqual(result, source)
+        self.assertFalse((self.root / "enhanced").exists())
+        self.assertFalse(json.loads((self.root / "fusion.json").read_text())["enhanced"])
+        self.status.assert_any_call("LoopMap skipped · Check CUDA and GPU memory")
+
+    def test_weak_prior_keeps_slam_without_silently_switching_methods(self):
+        capture = media.Capture(self.file, panorama=True)
+        source = self.root / "dataset"
+        sparse = source / "sparse/0"
+        sparse.mkdir(parents=True)
+        worker = (["python", "-I", "worker"], "weights", "helper")
+
+        def skip(cmd, log, cancel, status):
+            self.assertIn("--checkpoint", cmd)
+            self.assertNotIn("--aligned", cmd)
+            reason = cmd[cmd.index("--skip-prior") + 1]
+            info = dict(enhanced=False, calibration=dict(accepted=False, reason=reason))
+            (Path(cmd[4]) / "fusion.json").write_text(json.dumps(info))
+
+        for groups, points, expected in ((5, 1500, "too_few_groups"), (6, 999, "insufficient_points"),
+                                         (6, 1000, "insufficient_motion")):
+            (sparse / "points3D.bin").write_bytes(struct.pack("<Q", points))
+            (self.root / "slam.json").write_text(json.dumps(dict(exported_groups=groups)))
+            with (self.subTest(expected=expected), patch.object(jobs, "run_command", side_effect=skip),
+                  patch(pkg.__name__ + ".worker.native_refine.refine", return_value=None) as refine):
+                output = jobs._enhance_panorama(worker, source, self.root, capture, self.cancel,
+                                                self.status, setup_seconds=1.5)
+                self.assertEqual(output, source)
+                self.assertEqual(refine.called, expected == "insufficient_motion")
+                stats = json.loads((self.root / "fusion.json").read_text())
+                self.assertEqual(stats["calibration"]["reason"], expected)
+                self.assertEqual((stats["method"], stats["setup_seconds"]), ("prior", 1.5))
+
+    def test_unconstrained_model_poses_return_original_and_clear_temporary_faces(self):
+        native = importlib.import_module(pkg.__name__ + ".worker.native_refine")
+        source = self.root / "dataset"
+        source.mkdir()
+
+        def skip(cmd, log, cancel, status):
+            self.assertEqual(cmd[-2:], ["--skip-prior", "insufficient_support"])
+            info = dict(enhanced=False, calibration=dict(accepted=False, reason=cmd[-1]))
+            (Path(cmd[4]) / "fusion.json").write_text(json.dumps(info))
+
+        with (patch.object(jobs, "run_command", side_effect=skip),
+              patch.object(jobs, "_prior_skip_reason", return_value=None),
+              patch.object(native, "refine", side_effect=native.InsufficientSupport) as refine):
+            result = jobs._enhance_panorama((["python", "-I", "worker"], None, "helper"), source,
+                                            self.root, None, self.cancel, self.status, engine="loopmap")
+            self.assertEqual(result, source)
+            self.assertFalse(refine.call_args.kwargs["match_dir"].parent.exists())
+            self.assertTrue(refine.call_args.kwargs["panorama"])
+            self.status.assert_any_call("Kept original face poses · Too few reliable matches")
+
+    def test_unverified_or_cancelled_panorama_output_is_never_published(self):
+        capture = media.Capture(self.file, panorama=True)
+        for cancelled in (False, True):
+            def stage(cmd, log, cancel, status):
+                scratch = Path(cmd[4])
+                (scratch / "fusion.json").write_text('{"enhanced":true}')
+                write_images(scratch / "dataset", ["rig_000000000001_lens1.jpg"])
+                if cancelled:
+                    cancel.set()
+
+            with (self.subTest(cancelled=cancelled), patch.object(jobs, "run_command", side_effect=stage),
+                  patch.object(jobs, "validate_dataset", side_effect=lambda path: path),
+                  self.assertRaises(InterruptedError if cancelled else ValueError)):
+                jobs._enhance_panorama((["python", "-I", "worker"], None, None), self.root / "dataset",
+                                       self.root, capture, self.cancel, self.status)
+            self.assertEqual(list(self.root.iterdir()), [self.file])
 
     def test_360_groups_verified_before_import(self):
         names = [f"rig_{k:012d}_lens{i}.jpg" for k in (0, 4, 15) for i in range(1, 7)]

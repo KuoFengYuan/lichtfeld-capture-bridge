@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     import cv2
@@ -63,6 +64,18 @@ class Projection(unittest.TestCase):
         views = [dict(capture_id=t, yaw=y, image=f"{t}-{y}") for t in (1, 3, 4) for y in (0, 90)]
         self.assertEqual(list(enhance.pairs(views)), [("1-0", "3-0"), ("1-90", "3-90"),
                                                      ("3-0", "4-0"), ("3-90", "4-90")])
+
+    def test_roma_progress_counts_completed_pairs_and_always_reports_the_last(self):
+        with patch.object(enhance, "report") as report:
+            self.assertEqual(list(enhance._progress_pairs("RoMa matching", [])), [])
+            report.assert_not_called()
+            pairs = [(i, i + 1) for i in range(219)]
+            stream = enhance._progress_pairs("Checking feature support", pairs)
+            self.assertEqual(next(stream), pairs[0])
+            report.assert_called_once_with("Checking feature support · 0 / 219 · 0%")
+            self.assertEqual(list(stream), pairs[1:])
+            self.assertLess(report.call_count, len(pairs))
+            report.assert_called_with("Checking feature support · 219 / 219 · 100%")
 
     def test_roma_rejects_depth_disagreement_and_degenerate_geometry(self):
         P = np.eye(3, 4)
@@ -125,6 +138,26 @@ class Projection(unittest.TestCase):
             for image in (output / "images").iterdir():
                 with Image.open(output / "depths" / (image.stem + ".tiff")) as data:
                     self.assertEqual(float(np.array(data).sum()), 2)
+
+    def test_export_tracks_progress_and_never_publishes_partial_pngs(self):
+        rgb = np.zeros((17, 2, 3, 3), dtype=np.uint8)
+        rgb[:, :, :, 0] = np.arange(17)[:, None, None]
+        k = np.tile(np.eye(3), (17, 1, 1))
+        poses = np.tile(np.eye(4), (17, 1, 1))
+        poses[:, 0, 3] = np.arange(17)
+        depth = np.ones(rgb.shape[:3])
+        results = (poses, k, depth, None)
+        with tempfile.TemporaryDirectory() as folder, patch.object(predict, "report") as report:
+            job = Path(folder)
+            with patch.object(Image.Image, "save", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    predict.export(job, "test", rgb, [], results)
+            self.assertEqual(list(job.iterdir()), [])
+            output = predict.export(job, "test", rgb, [], results)
+            report.assert_called_with("Exporting COLMAP dataset · 17 / 17 views")
+            for i in range(17):
+                with Image.open(output / "images" / f"view_{i + 1:06d}.png") as frame:
+                    self.assertEqual(frame.getpixel((0, 0)), (i, 0, 0))
 
     def test_reject_bad_confidence_shape(self):
         rgb = np.zeros((2, 4, 4, 3), np.uint8)

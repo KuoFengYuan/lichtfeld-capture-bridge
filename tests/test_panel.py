@@ -6,6 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from string import Formatter
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -64,7 +65,7 @@ class PanelTests(unittest.TestCase):
         ui.reset_mock()
         view.draw(ui)
         ui.slider_int.assert_not_called()
-        ui.combo.assert_any_call("Frame Limit", 0, ["All", "Custom"])
+        ui.combo.assert_any_call("Range", 0, ["All photos", "Frame limit"])
         self.assertIn("Automatic batching", view._header["caption"])
         self.plugin.on_unload()
         self.lf.ui.remove_tick_callback.assert_called_once_with(self.plugin._advance)
@@ -72,35 +73,36 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(flow.cancel.is_set())
         self.assertIsNone(self.plugin.flow)
 
-    def test_advanced_limit_is_optional_and_scoped_to_model_and_input(self):
-        view = self.plugin.CapturePanel()
-        view.engine = "loopmap"
-        ui = Mock()
-        ui.collapsing_header.return_value = False
-        self.assertIsNone(view.perspective_limit(ui, "photos", str))
-        ui.combo.assert_not_called()
-        ui.collapsing_header.return_value = True
-        ui.combo.return_value = True, 1
-        ui.input_int.return_value = True, 1200
-        self.assertEqual(view.perspective_limit(ui, "photos", str), 1200)
-        ui.collapsing_header.return_value = False
-        self.assertEqual(view.perspective_limit(ui, "photos", str), 1200)
-        self.assertIsNone(view.perspective_limit(ui, "video", str))
-        view.mode = 1
-        self.assertIn("All sampled frames", view.plan(str))
-        view.engine = "omega"
-        self.assertIsNone(view.perspective_limit(ui, "photos", str))
-        view.engine = "loopmap"
-        ui.collapsing_header.return_value = True
-        ui.combo.return_value = True, 0
-        self.assertIsNone(view.perspective_limit(ui, "photos", str))
+    def test_one_scope_selector_for_photos_video_and_both_panorama_inputs(self):
+        view, ui = self.plugin.CapturePanel(), self.form()
+        for engine in ("loopmap", "omega"):
+            view.engine = engine
+            for mode in ("photos", "video", "panorama", "spherical"):
+                with self.subTest(mode=mode, engine=engine):
+                    ui.reset_mock()
+                    view.video_range, view.photo_range = 0, 0
+                    video = mode in ("video", "spherical")
+                    view.source = "/movie.mp4" if video else "/images"
+                    sampling = view.model_settings(ui, mode, str)
+                    self.assertIsNone(sampling.limit)
+                    self.assertEqual((sampling.start, sampling.end, sampling.fps), (0, 0, 2))
+                    options = ["Full video", "Time range", "Frame limit"] if video else ["All photos", "Frame limit"]
+                    ui.combo.assert_any_call("Range", 0, options)
+                    ui.combo.assert_any_call("Enhancement", 0, ["Off", "Pose refinement", "RoMa v2 seeds"])
+                    self.assertEqual(ui.slider_int.called, video)
+                    view.video_range, view.photo_range = 2, 1
+                    ui.input_int.side_effect = lambda label, value: (True, 1200 if label != "Start (s)" else 3)
+                    sampling = view.model_settings(ui, mode, str)
+                    self.assertEqual((sampling.start, sampling.end, sampling.limit), (3 if video else 0, 0, 1200))
+                    view.video_range, view.photo_range = 0, 0
+                    self.assertIsNone(view.model_settings(ui, mode, str).limit)
 
     def test_redraw_preserves_prepared_max2_and_uses_real_limits(self):
         view = self.plugin.CapturePanel()
         view.mode, view.source = 3, "/captures/file.360"
         view.confirmed["loopmap"] = view.avoid_seams = True
         ui, flow = Mock(), Mock()
-        flow.busy, flow.state = False, "prepared"
+        flow.busy, flow.state, flow.job = False, "prepared", None
         ui.combo.side_effect = lambda label, index, items: (True, index)
         ui.input_text.side_effect = lambda label, value: (True, value)
         ui.small_button.return_value = False
@@ -115,13 +117,23 @@ class PanelTests(unittest.TestCase):
         flow.load.assert_called_once_with(self.lf)
         self.assertEqual(view.source, "/captures/file.360")
         flow.state = "idle"
+        view.video_range, view.model_fps = 2, 3
         view.controls(ui, flow, str)
-        ui.slider_int.assert_called_with("Frame limit", 12, 2, 12)
+        ui.input_int.assert_any_call("Panoramas", 12)
+        ui.text_wrapped.assert_any_call("Planned coverage · 3.67 s (0–3.67 s)")
+        ui.text_wrapped.assert_any_call("Model input · 12 × 8 = 96 views")
+        ui.text_wrapped.assert_any_call("Automatic batching · Up to 96 views per batch.")
         view.avoid_seams = False
         view._pending = "build"
         view.controls(ui, flow, str)
         self.assertEqual(flow.prepare.call_args.args[-1], 16)
         self.assertFalse(flow.prepare.call_args.kwargs["avoid_seams"])
+        ui.text_wrapped.assert_any_call("Model input · 16 × 6 = 96 views")
+        view.engine, view.start = "omega", 5
+        view.caps[("omega", "cube")] = 3
+        view.model_settings(ui, "spherical", self.plugin.panels.localization.translator("zh-TW"))
+        ui.text_wrapped.assert_any_call("預計涵蓋 · 0.67 秒（5–5.67 秒）")
+        ui.text_wrapped.assert_any_call("模型輸入 · 3 張 × 6 = 18 個視角")
 
     def test_localized_browse_preserves_typed_value_and_native_selection(self):
         view = self.plugin.CapturePanel()
@@ -150,11 +162,55 @@ class PanelTests(unittest.TestCase):
         view.workspace_fields(ui, str)
         ui.text_wrapped.assert_called_with("Output  ·  photos.lichtfeld")
 
+    def test_correcting_the_source_type_keeps_the_file_or_folder_and_video_interval(self):
+        view, ui = self.plugin.CapturePanel(), self.form()
+        view.mode, view.source = 1, "/tour.360"
+        view.video_range, view.start, view.end = 1, 15, 31
+        for mode in (3, 1):
+            ui.combo.side_effect = lambda label, index, items: (True, mode if label == "Source" else index)
+            view.source_fields(ui, str)
+            self.assertEqual(view.source, "/tour.360")
+            self.assertIn("15–31 s", view.plan(str))
+        for mode in (0, 2, 0):
+            ui.combo.side_effect = lambda label, index, items: (True, mode if label == "Source" else index)
+            old = view.source
+            view.source_fields(ui, str)
+            self.assertEqual(view.source, "" if old == "/tour.360" else "/photos")
+            self.assertEqual((view.video_range, view.start, view.end), (0, 0, 0))
+            view.source = "/photos"
+
+    def test_engine_switch_preserves_a_time_range_but_not_a_model_frame_cap(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        view.mode, view.source = 3, "/clip.mp4"
+        view.video_range, view.start, view.end = 1, 2, 9
+        view.confirmed.update(loopmap=True, omega=True)
+        view._pending = "build"
+        for engine in ("studio", "omega", "loopmap"):
+            choice = ("loopmap", "omega", "studio").index(engine)
+            ui.combo.side_effect = lambda label, index, items: (True, choice if label == "Engine" else index)
+            view.controls(ui, flow, str)
+            args, keywords = flow.prepare.call_args
+            self.assertEqual((args[4], args[-1], keywords["start"]), (engine, None, 2))
+            self.assertEqual(keywords["slam"].end if engine == "studio" else keywords["end"], 9)
+            self.assertIn("2–9 s", view.plan(str))
+        view.video_range, view.engine = 2, "studio"
+        ui = self.form()
+        view.controls(ui, flow, str)
+        self.assertIn("Full video", view.plan(str))
+        self.assertEqual(flow.prepare.call_args.kwargs["start"], 0)
+        self.assertEqual(flow.prepare.call_args.kwargs["slam"].end, 0)
+        view.engine = "loopmap"
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.args[-1], 16)
+        self.assertEqual(flow.prepare.call_args.kwargs["start"], 2)
+        self.assertEqual(flow.prepare.call_args.kwargs["end"], 0)
+
     def test_default_full_video_and_model_limits_stay_separate(self):
         view = self.plugin.CapturePanel()
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
         flow = Mock(busy=False, state="idle")
-        view.slam_start, view.slam_end = 8, 22
+        view.start, view.end = 8, 22
         ui = self.form()
         view._pending = "build"
         view.controls(ui, flow, str)
@@ -170,8 +226,12 @@ class PanelTests(unittest.TestCase):
         view.controls(ui, flow, str)
         call = flow.prepare.call_args
         self.assertIsNone(call.kwargs["slam"])
-        self.assertEqual(call.args[-2:], (2, 16))
-        self.assertEqual(call.kwargs["start"], 0)
+        self.assertEqual(call.args[-2:], (2, None))
+        self.assertEqual((call.kwargs["start"], call.kwargs["end"]), (0, 0))
+        self.assertIn("Full video", view.plan(str))
+        view.video_range = 2
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.args[-2:], (2, 16))
 
     def test_unavailable_actions_do_not_launch_a_job(self):
         view = self.plugin.CapturePanel()
@@ -184,11 +244,11 @@ class PanelTests(unittest.TestCase):
         view.controls(ui, flow, str)
         self.assertIn("Confirm", view._actions["reason"])
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
-        view.trim, view.slam_start, view.slam_end = True, 10, 4
+        view.video_range, view.start, view.end = 1, 10, 4
         view.controls(ui, flow, str)
         self.assertIn("End after Start", view._actions["reason"])
         self.assertFalse(view._actions["can_open"])
-        view.slam_end = 14
+        view.end = 14
         view.custom_workspace = True
         view.controls(ui, flow, str)
         flow.prepare.assert_not_called()
@@ -208,10 +268,10 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(view._header["can_build"])
         self.assertTrue(view._header["show_preview"])
         view.submit(view._handle, None, ["preview"])
-        view.trim, view.slam_start, view.slam_end = True, 20, 5
+        view.video_range, view.start, view.end = 1, 20, 5
         view.draw(ui)
         flow.prepare.assert_not_called()
-        view.slam_end = 25
+        view.end = 25
         view.draw(ui)
         flow.prepare.assert_not_called()
         view.submit(view._handle, None, ["build"])
@@ -246,7 +306,7 @@ class PanelTests(unittest.TestCase):
     def test_review_preview_export_targets_and_visibility(self):
         view = self.plugin.CapturePanel()
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
-        view.trim, view.slam_start, view.slam_end = True, 2, 20
+        view.video_range, view.start, view.end = 1, 2, 20
         view.slam_width, view.dense = 1, True
         flow = Mock(busy=False, state="idle")
         for target, action in enumerate(("build", "review", "preview")):
@@ -265,6 +325,260 @@ class PanelTests(unittest.TestCase):
         view.select_frames = False
         view.controls(ui, flow, str)
         self.assertEqual(flow.prepare.call_args.kwargs["slam"].export_fps, 0)
+
+    def test_panorama_options_require_only_the_selected_model_and_leave_preview_native(self):
+        view = self.plugin.CapturePanel()
+        flow = self.plugin.Workflow()
+        flow.prepare = Mock()
+        ui = self.form()
+        view.mode, view.engine, view.source = 3, "studio", "/file.360"
+        view.panorama_method, view.add_depth = "prior", True
+        view.confirmed["omega"] = True
+        view.checkpoints["loopmap"] = "/authorized/model.safetensors"
+        view._pending = "build"
+        view.controls(ui, flow, str)
+        self.assertFalse(view._actions["can_build"])
+        self.assertTrue(view._actions["can_open"])
+        flow.prepare.assert_not_called()
+        view._pending = "preview"
+        view.controls(ui, flow, str)
+        args = flow.prepare.call_args.kwargs
+        self.assertTrue(args["preview"])
+        self.assertEqual((args["enhancement"], args["checkpoint"], args["acknowledged"]), ("none", "", False))
+        view._pending = "build"
+        view.confirmed["loopmap"] = True
+        view.controls(ui, flow, str)
+        args = flow.prepare.call_args.kwargs
+        self.assertEqual((args["enhancement"], args["checkpoint"], args["acknowledged"]),
+                         ("prior_loopmap", view.checkpoints["loopmap"], True))
+        view.confirmed["loopmap"] = False
+        view.source = "/file.INSV"
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.kwargs["enhancement"], "none")
+        self.assertTrue(view._actions["can_build"])
+        self.assertEqual(view.panorama_option("video"), "none")
+        view.mode, view.source, view.panorama_method, view.add_depth = 2, "/photos", "rig", False
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.kwargs["enhancement"], "rig")
+        self.assertTrue(view._actions["can_build"])
+
+    def test_loopmap_video_range_reacts_to_fps_seam_avoidance_and_invalid_intervals(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        view.mode, view.engine, view.source = 3, "loopmap", "/recording.360"
+        view.confirmed["loopmap"] = view.avoid_seams = True
+        view._pending = "build"
+        view.estimate.select("spherical", view.source)
+        view.estimate.stream = dict(duration="60", avg_frame_rate="30/1")
+        view.estimate.free = 10 * 2**30
+        view.controls(ui, flow, str)
+        view.update_summary(flow, str)
+        self.assertEqual(view._counts[:2], (120, 960))
+        self.assertEqual(view._header["value2"], "960")
+        self.assertGreater(view._counts[2], 10)
+        view.video_range, view.start, view.end = 1, 10, 14
+        view.model_fps = 3
+        view.controls(ui, flow, str)
+        self.assertEqual(view._counts, (12, 96, 1))
+        args, kwargs = flow.prepare.call_args
+        self.assertEqual((args[-1], kwargs["start"], kwargs["end"]), (None, 10, 14))
+        view.model_fps = 7
+        view.avoid_seams = False
+        view.controls(ui, flow, str)
+        self.assertEqual(view._counts, (28, 168, 4))
+        view.end = 10
+        view.controls(ui, flow, str)
+        self.assertFalse(view._actions["can_build"])
+        self.assertIn("End", view._actions["reason"])
+        view.video_range, view.end = 0, 0
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.kwargs["start"], 0)
+        self.assertEqual(view._counts[:2], (420, 2520))
+
+    def test_video_probe_updates_the_summary_without_reordering_controls(self):
+        view = self.plugin.CapturePanel()
+        view.source, view.mode = "/capture.360", 3
+        view.enhancement = "refine"
+        ui = self.form()
+        view.model_settings(ui, "spherical", str)
+        before = list(ui.method_calls)
+        view.estimate.stream = dict(duration="173.7", avg_frame_rate="30000/1001")
+        view.estimate.free = 10 * 2**30
+        ui.reset_mock()
+        view.model_settings(ui, "spherical", str)
+        self.assertEqual(view._counts, (348, 2088, 60))
+        self.assertEqual(ui.method_calls, before)
+        view.video_range = 2
+        view.avoid_seams = True
+        ui.is_item_hovered.return_value = True
+        view.model_settings(ui, "spherical", str)
+        self.assertEqual(view._counts, (12, 96, 1))
+        ui.set_tooltip.assert_any_call("Frame limit sets the count. FPS sets the spacing.")
+        view.model_fps = 7
+        view.model_settings(ui, "spherical", str)
+        self.assertEqual(view._counts, (12, 96, 1))
+        ui.text_wrapped.assert_any_call("Planned coverage · 1.57 s (0–1.57 s)")
+        view.caps[("loopmap", "lens")] = 8
+        view.model_settings(ui, "spherical", str)
+        self.assertEqual(view._counts, (8, 64, 1))
+        ui.text_wrapped.assert_any_call("Model input · 8 × 8 = 64 views")
+
+    def test_video_limit_respects_native_fps_remaining_duration_and_batch_capacity(self):
+        for index, mode in ((1, "video"), (3, "spherical")):
+            with self.subTest(mode=mode):
+                view, ui = self.plugin.CapturePanel(), self.form()
+                view.mode, view.source, view.video_range = index, "/clip.mp4", 2
+                view.model_fps, view.start = 10, 7
+                view.estimate.select(mode, view.source)
+                view.estimate.stream = dict(duration="10", avg_frame_rate="5/1")
+                view.estimate.free = 7 * 2**30
+                view.model_settings(ui, mode, str)
+                self.assertIn("frames from 7 s", view.plan(str))
+                ui.text_wrapped.assert_any_call("Planned coverage · 2.80 s (7–9.80 s)")
+                self.assertEqual(view._counts[0], 15)
+                if mode == "spherical":
+                    self.assertGreater(view._counts[2], 1)
+                    ui.text_wrapped.assert_any_call("Automatic batching · Up to 60 views per batch.")
+                view.start = 15
+                view.model_settings(ui, mode, str)
+                ui.text_wrapped.assert_any_call("No frames expected in this range.")
+                self.assertEqual(view._counts, (0, 0, 0))
+
+    def test_estimates_remain_advisory_and_idling_panel_redraws_until_ready(self):
+        self.plugin.on_load()
+        self.addCleanup(self.plugin.on_unload)
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.flow, self.form()
+        flow.prepare = Mock()
+        view.source = "/changing"
+        view.confirmed["loopmap"] = True
+        view.enhancement = "refine"
+        view.estimate.select("photos", view.source)
+        view.estimate.stream = {"photos": 1}
+        view._pending = "build"
+        view.draw_workflow(ui, flow, str)
+        self.assertTrue(view.estimate.waiting)
+        self.lf.ui.request_redraw.assert_called_with(.25)
+        self.assertEqual(view._counts[0], 1)
+        flow.prepare.assert_called_once()
+        view.estimate.select("", "")
+        self.assertFalse(view.estimate.waiting)
+
+    def test_estimate_ignores_stale_probes_and_never_calls_studio_from_background(self):
+        view = self.plugin.CapturePanel()
+        estimate = view.estimate
+        estimate.select("spherical", "/second.360")
+        estimate.pending = True
+        estimate.results.put((("spherical", "/first.360"), {"duration": "123"}, None))
+        self.assertFalse(estimate.advance())
+        sampling = self.plugin.panels.estimate.Sampling(1, avoid_seams=True)
+        self.assertIsNone(estimate.counts("loopmap", sampling, 8))
+        estimate.pending = True
+        estimate.results.put((("spherical", "/second.360"), {"duration": "12"}, 7 * 2**30))
+        self.assertTrue(estimate.advance())
+        self.assertEqual(estimate.counts("loopmap", sampling, 8), (12, 96, 3))
+
+    def test_background_probe_counts_exactly_the_files_used_for_both_photo_sources(self):
+        mod = self.plugin.panels.estimate
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mod, "_free_memory", return_value=10 * 2**30):
+            folder = Path(tmp)
+            for file in ("view10.JPG", "view2.jpg", "view3.png", "info.txt", "movie.mp4"):
+                (folder / file).touch()
+            (folder / "album.jpg").mkdir()
+            (folder / "album.jpg" / "nested.png").touch()
+            files = mod.bridge.photo_files(folder)
+            self.assertEqual([p.name for p in files], ["view2.jpg", "view3.png", "view10.JPG"])
+            estimate = mod.CaptureEstimate()
+            for mode, width in (("photos", 1), ("panorama", 6)):
+                estimate.select(mode, tmp)
+                with patch.object(mod.threading, "Thread") as thread, \
+                        patch.object(mod.time, "monotonic", return_value=estimate.ready_at + 1):
+                    self.assertFalse(estimate.advance())
+                    thread.return_value.start.assert_called_once()
+                    task = thread.call_args.kwargs
+                    task["target"](*task["args"])
+                self.assertTrue(estimate.advance())
+                self.assertFalse(estimate.waiting)
+                for limit, count in ((None, 3), (2, 2), (10, 3)):
+                    sample = mod.Sampling(fps=2, limit=limit)
+                    self.assertEqual(estimate.counts("loopmap", sample, width), (count, count * width, 1))
+
+    def test_video_probe_keeps_a_duration_without_vram_or_a_known_gpu(self):
+        mod = self.plugin.panels.estimate
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mod.bridge, "probe") as probe, \
+                patch.object(mod.subprocess, "run") as command, patch.dict(mod.os.environ, clear=True):
+            source = Path(tmp) / "take.mp4"
+            source.touch()
+            stream = dict(duration="173.7", avg_frame_rate="30000/1001", index=0, width=1920, height=1080)
+            probe.return_value = [stream]
+            command.return_value.stdout = b"1234\n5678\n"
+            result = mod.SimpleQueue()
+            key = ("video", str(source))
+            mod._inspect(key, result)
+            self.assertEqual(result.get_nowait(), (key, stream, None))
+            mod.os.environ["CUDA_VISIBLE_DEVICES"] = "1,0"
+            command.return_value.stdout = b"8192\n"
+            self.assertEqual(mod._free_memory(), 8 * 2**30)
+            self.assertIn("--id=1", command.call_args.args[0])
+            command.side_effect = OSError()
+            self.assertIsNone(mod._free_memory())
+            probe.side_effect = ValueError("unreadable")
+            mod._inspect(key, result)
+            self.assertEqual(result.get_nowait(), (key, {}, None))
+
+    def test_new_source_resets_custom_frame_limits_and_time_range(self):
+        view, ui = self.plugin.CapturePanel(), self.form()
+        view.video_range, view.photo_range, view.end = 2, 1, 40
+        view.start, view.avoid_seams = 4, True
+        ui.combo.side_effect = lambda label, index, choices: (True, 3 if label == "Source" else index)
+        view.source_fields(ui, str)
+        self.assertEqual((view.video_range, view.photo_range, view.start, view.end), (0, 0, 0, 0))
+        self.assertFalse(view.avoid_seams)
+
+    def test_model_panoramas_can_go_straight_to_prior_refinement(self):
+        for mode, engine, source, seam, count in ((3, "loopmap", "/recording.360", False, 16),
+                                                   (3, "loopmap", "/recording.360", True, 12),
+                                                   (2, "omega", "/photos", False, 4)):
+            with self.subTest(engine=engine, seam=seam):
+                view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+                view.mode, view.engine, view.source = mode, engine, source
+                view.avoid_seams, view._pending = seam, "build"
+                view.video_range, view.photo_range = 2, 1
+                flow.prepare = Mock()
+                ui.combo.side_effect = lambda label, index, items: (
+                    (True, items.index("Pose refinement")) if label == "Enhancement" else (False, index))
+                view.controls(ui, flow, str)
+                self.assertFalse(view._actions["can_build"])
+                self.assertFalse(view._actions["show_preview"])
+                flow.prepare.assert_not_called()
+                view.confirmed[engine] = True
+                view.controls(ui, flow, str)
+                args, kwargs = flow.prepare.call_args
+                self.assertEqual((args[-3], args[-1], kwargs["avoid_seams"]), (engine, count, seam))
+                self.assertEqual(kwargs["enhancement"], "refine")
+                self.assertIsNone(kwargs["slam"])
+                self.assertIn("Pose refinement", view.plan(str))
+                view.caps[engine, "lens" if seam else "cube"] = 2
+                view.controls(ui, flow, str)
+                self.assertEqual(view._actions["reason"], "Use at least three panoramas")
+                flow.prepare.assert_called_once()
+
+    def test_panorama_summary_retains_slam_counts_after_worker_and_shows_actual_outcome(self):
+        flow, view = self.plugin.Workflow(), self.plugin.CapturePanel()
+        view.mode, view.engine = 3, "studio"
+        flow.started, flow.state = 10, "working"
+        events = ["Tracked frames · 300 · 0.95 px RMSE", "Exported views · 96 · 16 groups"]
+        events += [f"Worker stage {n}" for n in range(9)]
+        events += ["Poses refined · 90 / 96", "LoopMap points added · 4,321"]
+        for n, event in enumerate(events):
+            flow.events.put(("progress", (10+n, event)))
+        flow.tick(self.lf)
+        flow.finished, flow.state = 65, "ready"
+        view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+        self.assertEqual(view._header["caption"], "已精修姿態 · LoopMap 補點 4,321 個")
+        self.assertEqual((view._header["value1"], view._header["value3"]), ("96", "0.95 px"))
+        flow.reconstruction_summary = {"Kept original face poses": "", "LoopMap skipped": "Insufficient depth agreement"}
+        view.update_summary(flow, str)
+        self.assertEqual(view._header["caption"], "Kept original face poses · LoopMap skipped")
 
     def test_slam_status_and_clip_warning_are_localized(self):
         view = self.plugin.CapturePanel()
@@ -354,6 +668,26 @@ class PanelTests(unittest.TestCase):
         self.plugin._advance()
         self.lf.ui.request_redraw.assert_not_called()
 
+    def test_model_steps_separate_the_job_from_individual_percentages(self):
+        view = self.plugin.CapturePanel()
+        view.mode = 3
+        view.enhancement = "refine"
+        events = ("Checking source", "Checking panorama worker", "Verifying local model weights",
+                  "Sampling panoramas", "Checking GPU memory", "Checking image overlap", "Processing section",
+                  "LoopMap batch", "Reusing batch", "LoopMap batch", "Loading model on GPU",
+                  "Aligning batches", "Exporting COLMAP dataset", "Preparing faces for matching",
+                  "Extracting features", "Selecting overlapping views", "Matching features",
+                  "Triangulating points", "Refining poses", "Triangulating points", "Checking refined poses",
+                  "Saving enhanced dataset", "Validating COLMAP dataset", "Poses refined")
+        stages = [view.model_step(title) for title in events]
+        self.assertEqual(stages, sorted(stages))
+        self.assertEqual(stages[-1], (14, 14))
+        view.enhancement = "roma"
+        self.assertEqual(view.model_step("Checking feature support"), (9, 11))
+        self.assertEqual(view.model_step("RoMa matching"), (10, 11))
+        view.engine = "studio"
+        self.assertIsNone(view.model_step("Refining poses"))
+
     def test_live_activity_and_cleanup(self):
         self.plugin.on_load()
         self.addCleanup(self.plugin.on_unload)
@@ -367,7 +701,7 @@ class PanelTests(unittest.TestCase):
         flow.started, flow.state = 10.0, "working"
         for n, msg in enumerate(["Starting local worker · 12 × 8 = 96 (384px)",
                                  "Preparing model images · 8 / 96", "Preparing model images · 96 / 96",
-                                 "Loading model on GPU"]):
+                                 "Checking GPU memory"]):
             flow.events.put(("progress", (10.0 + n, msg)))
         flow.tick(self.lf)
         view.refresh_progress()
@@ -378,12 +712,17 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(view._header["badge"], "Step 6 of 9")
         self.assertEqual(view._header["progress_pct"], 67)
         handle.dirty.assert_any_call("progress_pct")
+        flow.events.put(("progress", (14, "Processing section · 2 / 6 · 576 views")))
         flow.events.put(("progress", (14, "LoopMap batch · 3 / 7 · 96 views")))
         flow.tick(self.lf)
         view.update_summary(flow, str)
         self.assertEqual(view._header["badge"], "Step 7 of 9")
         self.assertEqual(view._header["title"], "LoopMap batch")
         self.assertIn("3 / 7 · 96 views", view._header["caption"])
+        self.assertEqual((view._header["key2"], view._header["value2"]), ("Section", "2 / 6"))
+        self.assertEqual((view._header["key3"], view._header["value3"]), ("Overall batch", "10 / 42"))
+        view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+        self.assertIn("3 / 7 · 96 個視角", view._header["caption"])
         view.engine = "omega"
         flow.events.put(("progress", (15, "VGGT-Omega batch · 2 / 3 · 24 views")))
         flow.tick(self.lf)
@@ -392,15 +731,61 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(view._header["title"], "VGGT-Omega batch")
         self.assertIn("2 / 3 · 24 views", view._header["caption"])
         self.assertEqual(self.plugin.panels.localization.translator("zh")("VGGT-Omega batch"), "VGGT-Omega 批次")
+        view.enhancement = "refine"
         flow.events.put(("progress", (16, "Preparing high-resolution photos · 4 / 24")))
         flow.tick(self.lf)
         view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
-        self.assertEqual(view._header["progress_pct"], 89)
+        self.assertEqual(view._header["progress_pct"], 64)
         self.assertEqual(view._header["title"], "正在準備高解析照片")
         self.assertIn("4 / 24", view._header["caption"])
+        flow.events.put(("progress", (17, "Matching features · 1,510 pairs · CUDA · 1 / 4 · 25%")))
+        flow.tick(self.lf)
+        view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+        self.assertEqual(view._header["badge"], "第 11 步，共 14 步")
+        self.assertEqual(view._header["progress_pct"], 79)
+        self.assertEqual((view._header["key2"], view._header["value2"]), ("本步進度", "25%"))
+        self.assertIn("1,510 組影像對", view._header["caption"])
         view.on_unmount(doc)
         self.lf.ui.remove_tick_callback.assert_called_once_with(view._callback)
         doc.remove_data_model.assert_called_once_with("capture_bridge_progress")
+
+    def test_distorted_cameras_offer_an_explicit_correction_before_training(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.state, flow.lens_action = "ready", "undistort"
+        flow.enable_undistort, flow.train = Mock(), Mock()
+        tr = self.plugin.panels.localization.translator("zh-TW")
+        view.update_summary(flow, tr)
+        self.assertEqual(view._header["title"], "請選擇鏡頭校正方式")
+        ui.button_styled.side_effect = lambda label, *_: label in ("啟用畸變校正", "開始訓練")
+        view.result(ui, flow, tr)
+        flow.enable_undistort.assert_called_once_with(self.lf)
+        flow.train.assert_not_called()
+        flow.lens_action = "studio"
+        view.result(ui, flow, tr)
+        flow.train.assert_not_called()
+        flow.lens_action = ""
+        view.update_summary(flow, tr)
+        self.assertEqual(view._header["title"], "可以開始訓練")
+        view.result(ui, flow, tr)
+        flow.train.assert_called_once_with(self.lf)
+
+    def test_aggregate_batches_survive_cache_hits_and_reset_on_replanning(self):
+        view, flow = self.plugin.CapturePanel(), self.plugin.Workflow()
+        flow.started, flow.state = 0, "working"
+
+        def report(*titles):
+            for title in titles:
+                flow.events.put(("progress", (10, title)))
+            flow.tick(self.lf)
+            view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+            return view._header["key3"], view._header["value3"]
+
+        self.assertEqual(report("Processing section · 2 / 6 · 576 views", "LoopMap batch · 3 / 10 · 96 views",
+                                "Reusing batch · 96 views"), ("累計批次", "13 / 60"))
+        self.assertEqual(report("Retrying alignment", "LoopMap batch · 1 / 12 · 96 views"), ("", ""))
+        self.assertEqual(report("Retrying smaller batches · 64 views", "LoopMap batch · 1 / 4 · 64 views"), ("", ""))
+        self.assertEqual(report("Processing section · 1 / 5 · 192 views", "VGGT-Omega batch · 1 / 12 · 24 views"),
+                         ("累計批次", "1 / 60"))
 
     def test_localized_controls_and_placeholders(self):
         tr = self.plugin.panels.localization.translator("zh-TW")

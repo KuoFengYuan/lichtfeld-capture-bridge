@@ -50,7 +50,25 @@ class Inputs(unittest.TestCase):
                 files = models.prepare_inputs("photos", self.root, self.root, 1, limit, None, 0)
                 self.assertEqual(files, list(map(str, paths[:limit])))
 
-    def test_video_limit_is_optional_only_for_perspective(self):
+    def test_panorama_limit_validates_only_the_selected_photos_in_capture_order(self):
+        for name in ("view10.jpg", "view2.jpg", "view1.jpg", "poses.txt"):
+            (self.root / name).touch()
+        checked = []
+
+        def probe(path):
+            checked.append(path.name)
+            return [dict(width=123 if path.name == "view10.jpg" else 2048, height=1024)]
+
+        with patch.object(bridge, "probe", side_effect=probe):
+            info = bridge.inspect("panorama", self.root, photo_limit=2)
+            self.assertEqual(info["count"], 2)
+            files = models.prepare_inputs("panorama", self.root, self.root, 1, 2, None, 0)
+            self.assertEqual([Path(p).name for p in files], ["view1.jpg", "view2.jpg"])
+            self.assertCountEqual(checked, ["view1.jpg", "view2.jpg"])
+            with self.assertRaisesRegex(ValueError, "Photo 3"):
+                bridge.inspect("panorama", self.root)
+
+    def test_full_recording_and_time_range_do_not_truncate_at_the_old_panorama_limit(self):
         source = self.root / "input.mp4"
         source.touch()
 
@@ -70,13 +88,64 @@ class Inputs(unittest.TestCase):
                 bridge.sample("video", source, self.root / str(limit), fps=3, limit=limit, start=5)
                 args = command.call_args.args[0]
                 self.assertEqual(args[args.index("-ss") + 1], "5")
-                self.assertIn("fps=3", args)
+                self.assertIn("fps=3:start_time=0:round=up", args)
                 if limit is None:
                     self.assertNotIn("-frames:v", args)
                 else:
                     self.assertEqual(args[args.index("-frames:v") + 1], str(limit))
-                with self.assertRaises(ValueError):
-                    bridge.sample("spherical", source, self.root / "360", limit=limit)
+                data = bridge.sample("spherical", source, self.root / f"360-{limit}", limit=limit,
+                                     start=2, end=10)
+                args = command.call_args.args[0]
+                self.assertIn("-t", args)
+                self.assertEqual(args[args.index("-t") + 1], "8")
+                self.assertEqual(data["end_seconds"], 10)
+                self.assertEqual("-frames:v" in args, limit is not None)
+
+    def test_sampler_cli_uses_panel_defaults_and_exclusive_ranges(self):
+        args = ["bridge.py", "spherical", "walk.360", "--output", "frames"]
+        for extra, fps, start, end, limit in [
+            ([], 2, 0, 0, None),
+            (["--start", "7", "--end", "17", "--fps", "3"], 3, 7, 17, None),
+            (["--start", "5", "--limit", "30"], 2, 5, 0, 30),
+        ]:
+            with (self.subTest(extra=extra), patch.object(sys, "argv", args + extra),
+                  patch.object(sys, "stdout", io.StringIO()),
+                  patch.object(bridge, "sample", return_value={"ready": True}) as sample):
+                self.assertEqual(bridge.main(), 0)
+                sample.assert_called_once_with("spherical", "walk.360", "frames", fps, limit,
+                                               record_indices=True, start=start, end=end)
+        with (patch.object(sys, "argv", args + ["--end", "20", "--limit", "10"]),
+              patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit)):
+            bridge.main()
+
+    def test_video_estimates_respect_source_rate_end_and_frame_cap(self):
+        stream = dict(duration_ts=173700, time_base="1/1000", avg_frame_rate="30000/1001")
+        self.assertEqual(bridge.estimated_frames(stream, 2), 348)
+        self.assertEqual(bridge.estimated_frames(dict(nb_frames=100, avg_frame_rate="15/1"), 2), 14)
+        self.assertEqual(bridge.estimated_frames(stream, 3, 10, 20), 30)
+        self.assertEqual(bridge.estimated_frames(stream, 3, 171, 190), 9)
+        self.assertEqual(bridge.estimated_frames(stream, 7, 0, 0, 12), 12)
+        self.assertEqual(bridge.estimated_frames(dict(duration="1", avg_frame_rate="5/1"), 20), 5)
+        self.assertEqual(bridge.estimated_frames({}, 2, 17, 25), 16)
+        self.assertIsNone(bridge.estimated_frames({}, 2))
+        for rate in ("0/0", "0/1", "N/A", None):
+            self.assertEqual(bridge.estimated_frames(dict(duration="2", avg_frame_rate=rate), 2), 4)
+        with self.assertRaisesRegex(ValueError, "End"):
+            bridge.sample("spherical", self.root, self.root / "test", start=9, end=9)
+
+    def test_irregular_timestamps_respect_the_half_open_video_range(self):
+        native = bridge.sample_rate(dict(avg_frame_rate="30000/1001"), 30)
+        self.assertEqual(bridge.select_indices(list(range(0, 10010, 1001)), "1/30000", native, None),
+                         list(range(10)))
+        pts = [100, 120, 202, 279, 288, 300, 340]
+        self.assertEqual(bridge.select_indices(pts, "1/100", 2, None), [0, 2, 3, 5])
+        self.assertEqual(bridge.select_indices(pts, "1/100", 2, None, start=1, end=2), [2, 3])
+        self.assertEqual(bridge.select_indices(pts, "1/100", 2, None, start=1), [2, 3, 5])
+        ids = bridge.select_indices(list(range(6002)), "1/30", 30, None)
+        self.assertEqual(len(ids), 6002)
+        expr = bridge.graph((0, 4), 30, ids)
+        self.assertEqual(expr.count("eq(n"), 2 * len(ids))
+        self.assertIn("if(lt(", expr)
 
     def test_projection_is_explicit(self):
         for mode, route in (("video", "perspective"), ("spherical", "equirectangular")):
@@ -170,21 +239,27 @@ class Inputs(unittest.TestCase):
                                            threading.Event(), Mock(), acknowledged=True)
             self.assertEqual(ds, job / "dataset")
 
-    def test_projection_budgets_are_whole_captures(self):
-        for engine, caps in (("loopmap", (700, 16, 12)), ("omega", (700, 4, 3))):
-            self.assertIsNone(models.frame_limit("perspective", None, engine))
-            self.assertEqual(models.frame_limit("perspective", 4200, engine), 4200)
-            self.assertEqual(models.frame_limit("cube", None, engine), caps[1])
-            self.assertEqual(models.frame_limit("lens", None, engine), caps[2])
-            for layout, cap in zip(("perspective", "cube", "lens"), caps):
-                self.assertEqual(models.frame_limit(layout, 700, engine), cap)
-                self.assertEqual(models.frame_limit(layout, 2, engine), 2)
-        self.assertEqual(models.frame_limit("perspective", 405, "loopmap"), 405)
-        self.assertEqual(models.frame_limit("perspective", 405, "omega"), 405)
+    def test_batch_sizes_do_not_truncate_requested_media(self):
+        for engine, cube, lens in (("loopmap", 16, 12), ("omega", 4, 3)):
+            self.assertEqual(models.default_limit("cube", engine), cube)
+            self.assertEqual(models.default_limit("lens", engine), lens)
+            for mode, layout in (("panorama", "cube"), ("spherical", "lens"),
+                                 ("photos", "perspective"), ("video", "perspective")):
+                for limit in (None, 700):
+                    files = ["frame"] * (704 if limit is None else limit)
+                    with (self.subTest(engine=engine, mode=mode, limit=limit),
+                          patch.object(models, "runtime", return_value=("python", "model")),
+                          patch.object(models, "prepare_inputs", return_value=files) as prepare):
+                        models.export_dataset(engine, self.root / "input.360", self.root, mode, 2, limit,
+                                              threading.Event(), Mock(), Mock(), checkpoint="", acknowledged=True,
+                                              avoid_seams=layout == "lens", start=0)
+                        self.assertEqual(prepare.call_args.args[4], limit)
+                        request = json.loads((self.root / "request.json").read_text())
+                        self.assertEqual((request["layout"], request["images"]), (layout, files))
         self.assertEqual(models.image_edge(24), 512)
         self.assertEqual(models.image_edge(96), 384)
 
-    def test_enhancement_is_optional_and_rejects_rig_bundle_adjustment(self):
+    def test_single_lens_adapter_rejects_rig_bundle_adjustment(self):
         self.assertIsNone(models.enhancement_resource("none", "panorama"))
         for mode in ("panorama", "spherical"):
             with self.assertRaisesRegex(ValueError, "Unsupported"):
@@ -303,6 +378,47 @@ class Inputs(unittest.TestCase):
         self.assertEqual(graph.count(r"eq(n\,45)"), 2)
         self.assertIn("[0:4]", graph)
         self.assertEqual(bridge.select_indices([0, 100, 200], "1/10", 1, 4), [0, 1])
+
+    def test_max2_stops_both_tracks_at_the_last_sample_and_seeks_by_pts(self):
+        stamps = [900 + i * 1001 for i in range(5200)]
+        ids = bridge.select_indices(stamps, "1/30000", 2, 16)
+        first = bridge.graph([0, 4], 2, ids)
+        self.assertEqual(first.count(f"trim=end_frame={ids[-1] + 1},"), 2)
+        ids = bridge.select_indices(stamps, "1/30000", 2, None, start=122, end=130)
+        clip = bridge.graph([0, 4], 2, ids, stamps=stamps)
+        self.assertEqual(clip.count(f"trim=end_pts={stamps[ids[-1]] + 1},"), 2)
+        self.assertNotIn("eq(n", clip)
+        self.assertIn("if(lt(pts", clip)
+        for i in ids:
+            self.assertEqual(clip.count(fr"eq(pts\,{stamps[i]})"), 2)
+
+    def test_long_max2_selection_uses_a_temporary_filter_and_rejects_short_output(self):
+        source, dest = self.root / "walk.360", self.root / "sample"
+        source.touch()
+        stream = dict(time_base="1/30", duration_ts=6000, avg_frame_rate="30/1", nb_frames="6000")
+        with (patch.object(bridge, "probe", return_value=[stream, stream]),
+              patch.object(bridge, "max2_tracks", return_value=[0, 4]),
+              patch.object(bridge, "max2_projector", return_value="ffmpeg"),
+              patch.object(bridge, "verify_timestamps", return_value=range(6000)),
+              patch.object(bridge.subprocess, "Popen") as launch):
+            proc = launch.return_value.__enter__.return_value
+            proc.returncode = 0
+
+            def finish_early():
+                args = launch.call_args.args[0]
+                stage = launch.call_args.kwargs["cwd"]
+                self.assertNotIn("-filter_complex", args)
+                script = stage / args[args.index("-/filter_complex") + 1]
+                self.assertEqual(script.read_text().count("eq(pts"), 2 * 7 * 180)
+                for i in (1, 2):
+                    (stage / "frames" / f"{i:06d}.jpg").write_bytes(b"image")
+                return 0
+
+            proc.poll.side_effect = finish_early
+            with self.assertRaisesRegex(ValueError, "Projected frame count"):
+                bridge.sample("spherical", source, dest, fps=7, start=10, end=190)
+        self.assertFalse(dest.exists())
+        self.assertFalse(launch.call_args.kwargs["cwd"].exists())
 
     def test_panorama_model_skips_video_intermediate(self):
         source = self.root / "photos"
@@ -559,6 +675,62 @@ class Training(unittest.TestCase):
         params.gut = True
         self.flow.train(self.host)
         self.host.start_training.assert_called_once()
+
+    def test_enable_undistort_requires_a_matching_idle_scene_and_separate_training_action(self):
+        self.ready()
+        params = self.host.optimization_params()
+        params.undistort = False
+        params.reconcile_auto_schedule = Mock()
+        scene = self.host.get_scene()
+        scene.has_active_distorted_cameras.return_value = True
+        scene.can_undistort_active_cameras.return_value = True
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.lens_action, "undistort")
+        self.assertFalse(params.undistort)
+        self.host.is_training_active.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "no longer ready"):
+            self.flow.enable_undistort(self.host)
+        self.host.is_training_active.return_value = False
+        self.host.get_scene_generation.return_value += 1
+        with self.assertRaisesRegex(RuntimeError, "no longer ready"):
+            self.flow.enable_undistort(self.host)
+        params.reconcile_auto_schedule.assert_not_called()
+        self.host.get_scene_generation.return_value -= 1
+        self.flow.enable_undistort(self.host)
+        self.assertTrue(params.undistort)
+        params.reconcile_auto_schedule.assert_called_once()
+        self.assertEqual(self.flow.lens_action, "")
+        self.host.start_training.assert_not_called()
+        self.flow.train(self.host)
+        self.host.start_training.assert_called_once()
+
+    def test_unsupported_distortion_and_rejected_schedules_preserve_the_choice(self):
+        self.ready()
+        params = self.host.optimization_params()
+        params.undistort = False
+        scene = self.host.get_scene()
+        scene.has_active_distorted_cameras.return_value = True
+        scene.can_undistort_active_cameras.return_value = True
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.lens_action, "studio")  # Earlier Studio without the schedule API.
+        params.reconcile_auto_schedule = Mock(side_effect=ValueError("invalid schedule"))
+        scene.can_undistort_active_cameras.return_value = False
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.lens_action, "studio")
+        with self.assertRaisesRegex(RuntimeError, "distortion"):
+            self.flow.enable_undistort(self.host)
+        scene.can_undistort_active_cameras.return_value = True
+        with self.assertRaisesRegex(ValueError, "invalid schedule"):
+            self.flow.enable_undistort(self.host)
+        self.assertFalse(params.undistort)
+        params.gut = True
+        self.flow.tick(self.host)
+        self.assertEqual(self.flow.lens_action, "")
+        with self.assertRaisesRegex(RuntimeError, "distortion"):
+            self.flow.enable_undistort(self.host)
+        self.assertTrue(params.gut)
+        self.assertFalse(params.undistort)
+        self.host.start_training.assert_not_called()
 
     def test_import_never_starts_automatically(self):
         self.ready()

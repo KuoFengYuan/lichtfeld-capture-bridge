@@ -23,6 +23,7 @@ if __name__ == "__main__":
 from worker.checkpoints import verify
 from worker.native_refine import write_photos
 from worker.predict import report
+from worker.progress import track_items
 
 DINO = "facebookresearch_dinov3_adc254450203739c8149213a7a69d8d905b4fcfa"
 ROMA_SHA = "3516ccdbbd8eb89d50dfc0bc4562ccdcc2c60b7908e1819d5aae0cbe1bf979bc"
@@ -139,6 +140,12 @@ def dense_matches(matcher, first, second, size):
     return a[ok] * size, b[ok] * size
 
 
+def _progress_pairs(title, pairs):
+    """Count completed pairs, including images without usable descriptors."""
+    stride = max(1, min(20, len(pairs) // 100))
+    return track_items(title, pairs, report, stride=stride)
+
+
 def supplement(job, weights):
     import pycolmap
 
@@ -147,7 +154,6 @@ def supplement(job, weights):
     views = json.loads((src / "captures.json").read_text())["views"]
     projections = {im.name: im.camera.calibration_matrix() @ im.cam_from_world().matrix()
                    for im in rec.images.values()}
-    report("Checking feature support")
     cv2.setNumThreads(2)
     sift = cv2.SIFT_create(nfeatures=2000)
     bf = cv2.BFMatcher()
@@ -166,7 +172,7 @@ def supplement(job, weights):
 
     support = defaultdict(int)
     candidates = list(pairs(views))
-    for left, right in candidates:
+    for left, right in _progress_pairs("Checking feature support", candidates):
         a, da = features(left)
         b, db = features(right)
         if da is None or db is None or len(db) < 2:
@@ -184,8 +190,7 @@ def supplement(job, weights):
     if work:
         report("Loading RoMa v2")
         matcher = local_matcher(weights)
-        for number, (left, right) in enumerate(work, 1):
-            report(f"RoMa matching · {number} / {len(work)}")
+        for left, right in _progress_pairs("RoMa matching", work):
             size = depth(left).shape[::-1]
             a, b = dense_matches(matcher, folder / left, folder / right, size)
             xyz, ids = triangulate(projections[left], projections[right], a, b, depth(left), depth(right))

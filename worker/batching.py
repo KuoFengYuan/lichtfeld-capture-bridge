@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Plan perspective windows and register their poses and Z depths together."""
+"""Register overlapping batches of single views or complete panoramas in one coordinate frame."""
 
 from dataclasses import dataclass
 from math import ceil
@@ -9,6 +9,8 @@ from scipy.optimize import least_squares
 from scipy.sparse import lil_matrix
 from scipy.spatial.transform import Rotation
 
+from .planning import budget_for as budget_for
+from .planning import initial_budget, section_size, window_gaps
 from .sequence import array, valid_cameras
 
 
@@ -16,35 +18,20 @@ class AlignmentError(ValueError):
     """Shared geometry did not establish a reliable transform."""
 
 
-def budget_for(free_bytes, edge, *, engine="loopmap"):
-    """Initial estimate before loading weights. Shrink further on a CUDA allocation failure."""
-    gib = free_bytes / 2**30
-    if engine == "omega":
-        # Omega needs more weight and activation memory even for a small window.
-        if edge > 384:
-            return 24 if gib >= 9 else 12
-        if gib >= 11:
-            return 96
-        if gib >= 9:
-            return 48
-        return 24 if gib >= 8 else 12
-    if edge > 384:
-        return 24 if gib >= 6 else 12
-    if gib >= 10:
-        return 96
-    if gib >= 7:
-        return 64
-    return 48 if gib >= 6 else 24
-
-
-def plan(count, budget, *, quality=None, dense=False):
+def plan(count, budget, *, quality=None, dense=False, group=1):
     """One pass, or a global anchor pass followed by overlapping local windows."""
+    if group > 1:
+        if count % group:
+            raise ValueError("Incomplete panorama group.")
+        # Expand both anchor and local windows from timestamps, never individual faces.
+        scores = np.asarray(quality).reshape(-1, group).mean(axis=1) if quality is not None else None
+        times = plan(count // group, budget // group, quality=scores, dense=dense)
+        return [(ids[:, None] * group + np.arange(group)).ravel() for ids in times]
     if count < 2 or budget < 2:
         raise ValueError("Each batch needs at least two views.")
     if count <= budget:
         return [np.arange(count)]
-    stride = max(1, 2 * budget // 3)
-    gaps = ceil((count - budget) / stride)
+    gaps = window_gaps(count, budget)
     if dense:
         gaps = min(count - budget, max(gaps + 1, ceil((count - budget) / max(1, budget // 2))))
     starts = np.linspace(0, count - budget, gaps + 1).round().astype(int)
@@ -172,14 +159,14 @@ def _align(chunks):
     return tr
 
 
-def _merge(chunks, count, scratch=None):
+def _merge(chunks, count, scratch=None, *, group=1):
     transforms = _align(chunks)
     poses = np.empty((count, 4, 4))
     k = np.empty((count, 3, 3))
     depth = array((count, *chunks[0].depth.shape[1:]), np.float32, scratch)
     confidence = array(depth.shape, np.float32, scratch) if chunks[0].confidence is not None else None
     filled = 0
-    for chunk, (scale, rotation, offset) in zip(chunks[1:], transforms[1:]):
+    for chunk, (scale, rotation, offset) in zip(chunks[1:], transforms[1:], strict=True):
         ids = chunk.ids
         mapped = chunk.poses.copy()
         mapped[:, :3, :3] = rotation @ chunk.poses[:, :3, :3]
@@ -188,7 +175,9 @@ def _merge(chunks, count, scratch=None):
         if overlap:
             old = poses[ids[:overlap]]
             new = mapped[:overlap]
-            weight = .5 - .5 * np.cos(np.pi * np.arange(1, overlap + 1) / (overlap + 1))
+            steps = overlap // group
+            weight = .5 - .5 * np.cos(np.pi * np.arange(1, steps + 1) / (steps + 1))
+            weight = np.repeat(weight, group)
             a, b = (Rotation.from_matrix(p[:, :3, :3]) for p in (old, new))
             delta = (a.inv() * b).as_rotvec()
             if np.median(np.linalg.norm(delta, axis=1)) > np.pi / 6:
@@ -197,7 +186,7 @@ def _merge(chunks, count, scratch=None):
             new[:, :3, 3] = old[:, :3, 3] + weight[:, None] * (new[:, :3, 3] - old[:, :3, 3])
         poses[ids] = mapped
         # Depth, intrinsics and confidence must come from the same prediction.
-        start = overlap // 2
+        start = overlap // group // 2 * group
         k[ids[start:]] = chunk.k[start:]
         dest = slice(ids[start], ids[-1] + 1)
         np.multiply(chunk.depth[start:], scale, out=depth[dest])
@@ -207,12 +196,12 @@ def _merge(chunks, count, scratch=None):
     return poses, k, depth, confidence
 
 
-def _attempt(count, budget, predict, report, engine, scratch, quality, dense, sections):
-    windows = plan(count, budget, quality=quality, dense=dense)
-    if len(windows) == 1:
-        report("VGGT-Omega inference" if engine == "omega" else "LoopMap refinement · 4 passes")
-        return predict(windows[0])
+def _attempt(count, budget, predict, report, engine, scratch, quality, dense, sections, group):
+    windows = plan(count, budget, quality=quality, dense=dense, group=group)
     label = "VGGT-Omega" if engine == "omega" else "LoopMap"
+    if len(windows) == 1:
+        report(f"{label} batch · 1 / 1 · {count} views")
+        return predict(windows[0])
     event = "Processing section" if sections else f"{label} batch"
     chunks = []
     for index, ids in enumerate(windows, 1):
@@ -228,49 +217,43 @@ def _attempt(count, budget, predict, report, engine, scratch, quality, dense, se
             raise ValueError(f"Invalid {label} batch prediction.")
         chunks.append(_Chunk(ids, poses.astype(float), k.astype(float), depth, confidence))
     report(f"Aligning batches · {len(windows)} / {len(windows)}")
-    return _merge(chunks, count, scratch)
+    return _merge(chunks, count, scratch, group=group)
 
 
-def _register(count, budget, predict, report, engine, scratch, quality, *, sections=False):
+def _register(count, budget, predict, report, engine, scratch, quality, group, *, sections=False):
     try:
-        return _attempt(count, budget, predict, report, engine, scratch, quality, False, sections)
+        return _attempt(count, budget, predict, report, engine, scratch, quality, False, sections, group)
     except AlignmentError:
-        if count <= budget + 1:
+        if count <= budget + group:
             raise
     report("Retrying alignment")
-    return _attempt(count, budget, predict, report, engine, scratch, quality, True, sections)
+    return _attempt(count, budget, predict, report, engine, scratch, quality, True, sections, group)
 
 
-def _sequence(count, budget, predict, report, engine, scratch, quality):
-    # Limit the number of full-resolution predictions held by a single local solve.
-    size = min(576, max(128, budget * 8))
+def _sequence(count, budget, predict, report, engine, scratch, quality, group):
+    size = section_size(count, budget, group)
     if count <= size:
-        return _register(count, budget, predict, report, engine, scratch, quality)
-
-    size = min(size, ceil(count / 2))
+        return _register(count, budget, predict, report, engine, scratch, quality, group)
 
     def section(ids):
         scores = quality[ids] if quality is not None else None
         return _register(len(ids), budget, lambda local: predict(ids[local]),
-                         report, engine, scratch, scores)
+                         report, engine, scratch, scores, group)
 
-    return _register(count, size, section, report, engine, scratch, quality, sections=True)
+    return _register(count, size, section, report, engine, scratch, quality, group, sections=True)
 
 
 def run(count, budget, predict, report, oom_error, clear_cache, *, engine="loopmap",
-        scratch=None, quality=None, prepare_batches=None):
+        scratch=None, quality=None, group=1):
     """Restart inference with a smaller plan after all failed batch references have unwound."""
-    budget = min(count, budget)
+    budget = initial_budget(count, budget, group)
+    minimum = max(8, group * 3)
     while True:
-        # The first split can happen only after an initially single-pass job runs out of VRAM.
-        if count > budget and prepare_batches is not None:
-            predict, quality = prepare_batches(predict)
-            prepare_batches = None
         try:
-            return _sequence(count, budget, predict, report, engine, scratch, quality)
+            return _sequence(count, budget, predict, report, engine, scratch, quality, group)
         except oom_error:
-            if budget <= 8:
+            if budget <= minimum:
                 raise
         clear_cache()
-        budget = max(8, budget * 2 // 3)
+        budget = max(minimum, budget * 2 // 3 // group * group)
         report(f"Retrying smaller batches · {budget} views")
