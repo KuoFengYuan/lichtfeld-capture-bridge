@@ -14,19 +14,23 @@ PREVIEWS = {
     "docs/media/wietrznia.webp": "43007b4319b09a489926faf733fb9f2b2e52ac262c980156bc87630797eaadc5",
 }
 GUIDES = {
-    "docs/media/panel-guide.png": "d2233a159b94cd2ae8125e11ba84f388c7db52160a37e07f6227399172f10705",
-    "docs/media/panel-guide.zh-TW.png": "60c81dac8d8645fab1126e764aeb7ae879974efdb6afa9159587b23637ef3f75",
-    "docs/media/panel-video.png": "eb0fc40bf507631791259a44d6dfd59cdb40db4a901a4dbc77c38efaa4b7c553",
-    "docs/media/panel-video.zh-TW.png": "813647211f8420446de3c5d2126dfd3524d4b8a621a3a698edb41cc440d7ddc3",
+    "docs/media/panel-guide.png": "ea511ea884731ddd6d3b0686e22b68c717ea17119f895eb4aaeefd7e3cb2310c",
+    "docs/media/panel-guide.zh-TW.png": "c2a5e31db2910b9b9e4f4b47fa8a98366b0e976dd7829c7b5a97752c7be26039",
+    "docs/media/panel-video.png": "794777ebf6af4e08cb94d2882f86df6a7a2f6bb4f77aa94f36c8e58c86286c75",
+    "docs/media/panel-video.zh-TW.png": "8e23c28494645798fb02f2eb227c2964c605ddce6e462f07b3f8c728efd027ad",
+    "docs/media/panel-slam.png": "06a5908ae467ace5e82738301dbcd96c1fd24a99c1f4ffa8e2c39789906f3385",
+    "docs/media/panel-slam.zh-TW.png": "30724777d63053d381bf4ba92be2ca412f64f5bd597a65d94a2f76649e76f69e",
 }
 FILES = (
     *GUIDES,
     "pyproject.toml", "__init__.py", "bridge.py", "reconstruction.py", "workflow.py",
-    "panels/__init__.py", "panels/main_panel.py", "panels/localization.py",
+    "commands.py", "capture_media.py", "slam.py", "slam_progress.py", "preview.py",
+    "panels/main_panel.rml", "panels/main_panel.rcss", "panels/main_panel.theme.rcss",
+    "panels/__init__.py", "panels/main_panel.py", "panels/summary.py", "panels/localization.py",
     "worker/__init__.py", "worker/checkpoints.py", "worker/predict.py", "worker/batching.py", "worker/sequence.py", "worker/geometry.py",
     "worker/enhance.py", "worker/native_refine.py",
     "models.py", "providers.py", "LICENSE", "package_plugin.py",
-    "tests/test_geometry.py", "tests/test_batching.py", "tests/test_bridge.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
+    "tests/test_geometry.py", "tests/test_batching.py", "tests/test_bridge.py", "tests/test_slam.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
     "README.md", "README.zh-TW.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.zh-TW.md",
     "docs/design.md", "docs/design.zh-TW.md", "docs/setup.md", "docs/setup.zh-TW.md",
 )

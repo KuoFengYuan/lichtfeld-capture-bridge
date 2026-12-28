@@ -108,7 +108,10 @@ class Inputs(unittest.TestCase):
     def test_panorama_checks_each_photo(self):
         for name in ["1.jpg", "2.jpg"]:
             (self.root / name).touch()
-        with patch.object(bridge, "probe", side_effect=[[self.stream], [dict(self.stream, height=800)]]):
+        def read_image(file):
+            return [self.stream if file.stem == "1" else dict(self.stream, height=800)]
+
+        with patch.object(bridge, "probe", side_effect=read_image):
             with self.assertRaisesRegex(ValueError, "Photo 2"):
                 bridge.inspect("panorama", self.root)
 
@@ -307,7 +310,7 @@ class Inputs(unittest.TestCase):
         for n in range(3):
             (source / f"{n}.jpg").touch()
         with (patch.object(bridge, "probe", return_value=[self.stream]),
-              patch.object(jobs, "as_movie", side_effect=AssertionError),
+              patch.object(jobs, "prepare_capture", side_effect=AssertionError),
               patch.object(jobs, "export_dataset", return_value=model(self.root / "done")) as export):
             jobs.reconstruct("panorama", str(source), str(self.root), "loopmap", 2, 3,
                              threading.Event(), Mock(), acknowledged=True)
@@ -412,6 +415,8 @@ class Training(unittest.TestCase):
         host.optimization_params.return_value = SimpleNamespace(
             has_params=lambda: True, validate=lambda: "", undistort=True, gut=False)
         host.trainer_state.return_value = "ready"
+        host.trainer_saving_model.return_value = False
+        host.finish_reason.return_value = "completed"
         host.training_start_overwrite_conflict.return_value = None
         host.get_scene_generation.return_value = 4
 
@@ -565,9 +570,32 @@ class Training(unittest.TestCase):
         self.host.training_get_state.return_value = dict(iteration=12)
         self.flow.tick(self.host)
         self.assertEqual(self.flow.state, "done")
+        self.assertEqual(self.flow.message, "Training complete")
+
+    def test_training_finish_reason_is_read_after_saving(self):
+        self.ready()
+        self.flow.train(self.host)
+        self.host.training_get_state.return_value = dict(iteration=2500, max_iterations=2500)
+        for state, saving in [("running", False), ("stopping", False), ("finished", True)]:
+            self.host.trainer_state.return_value = state
+            self.host.trainer_saving_model.return_value = saving
+            self.flow.tick(self.host)
+            self.assertTrue(self.flow.busy)
+        self.host.finish_reason.assert_not_called()
+        self.host.trainer_saving_model.return_value = False
+        for reason, message in [("completed", "Training complete"), ("error", "Training failed"),
+                                ("stopped", "Training stopped"), (None, "Training ended")]:
+            self.flow.state = "finishing"
+            self.host.finish_reason.return_value = reason
+            self.flow.tick(self.host)
+            self.assertEqual((self.flow.state, self.flow.message), ("done", message))
 
     def test_native_tracking_uses_capture_without_starting_training(self):
         capture = Mock()
+        controller = capture.get_controller.return_value
+        controller.source_change_blocked.return_value = False
+        controller.calibration_path = ""
+        controller.dropped_mask_paths = []
         clip = self.flow.job / "clip.mp4"
         clip.touch()
         with patch.dict(sys.modules, {"lfs_plugins.capture": capture}):
@@ -575,6 +603,9 @@ class Training(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.flow.track_video(self.host, str(clip))
             self.host.has_scene.return_value = False
+            with self.assertRaisesRegex(RuntimeError, "Close the current"):
+                self.flow.track_video(self.host, str(clip))
+            controller.source = None
             self.flow.track_video(self.host, str(clip))
         capture.open_capture.assert_called_once_with(str(clip), auto_start=True)
         self.host.start_training.assert_not_called()

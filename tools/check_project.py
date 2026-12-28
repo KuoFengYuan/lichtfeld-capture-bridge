@@ -43,6 +43,7 @@ def check_index():
 def links(page, counterpart):
     markdown = re.sub(r"```.*?```|`[^`\n]*`", "", page.read_text(encoding="utf-8"), flags=re.S)
     targets = re.findall(r'\]\(([^)]+)\)', markdown)
+    targets.extend(re.findall(r'<(?:a|img)\s+(?:href|src)="([^"]+)"', markdown))
     if counterpart.name not in targets:
         raise ValueError(f"{page.name} must link to {counterpart.name}")
     sources = set()
@@ -50,9 +51,15 @@ def links(page, counterpart):
         if target.startswith("https://"):
             sources.add(target)
             continue
-        local = (page.parent / target.split("#")[0]).resolve()
+        filename, _, fragment = target.partition("#")
+        local = (page.parent / filename).resolve() if filename else page
         if not local.is_relative_to(ROOT) or not local.is_file():
             raise ValueError(f"Broken link in {page.name}: {target}")
+        if fragment and local.suffix == ".md":
+            titles = re.findall(r"^#{1,6} (.+)$", local.read_text(encoding="utf-8"), re.M)
+            anchors = {re.sub(r"[^\w -]", "", h.lower()).strip().replace(" ", "-") for h in titles}
+            if fragment not in anchors:
+                raise ValueError(f"Missing heading in {page.name}: {target}")
         if page.name.startswith("AGENTS") or (page.name.startswith("README") and target in PREVIEWS):
             continue
         if local.relative_to(ROOT).as_posix() not in FILES:
@@ -71,6 +78,10 @@ def main():
     with ZipFile(build()) as archive:
         for name in ("README.md", "README.zh-TW.md"):
             page = archive.read("lichtfeld_capture_bridge/" + name).decode("utf-8")
+            for path in GUIDES:
+                same_language = path.endswith(".zh-TW.png") == name.endswith(".zh-TW.md")
+                if same_language != (f'src="{path}"' in page):
+                    raise ValueError(f"Check the panel guide language in {name}: {path}")
             for path in PREVIEWS:
                 if f"]({PREVIEW_ROOT}{path})" not in page or f"]({path})" in page:
                     raise ValueError(f"Missing online preview {path} in packaged {name}")
@@ -81,7 +92,7 @@ def main():
             path = Path(entry.filename)
             if (path.parts[0] != "lichtfeld_capture_bridge" or ".." in path.parts
                     or PRIVATE.intersection(path.parts)
-                    or (path.suffix not in (".py", ".toml", ".md") and path.name != "LICENSE"
+                    or (path.suffix not in (".py", ".toml", ".md", ".rml", ".rcss") and path.name != "LICENSE"
                         and entry.filename.removeprefix("lichtfeld_capture_bridge/") not in GUIDES)):
                 raise ValueError(f"Unexpected package entry: {path}")
         print(f"Verified {len(pages)} documentation pairs and {len(archive.infolist())} package files.")

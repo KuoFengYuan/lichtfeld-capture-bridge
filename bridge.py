@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 from bisect import bisect_left
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
@@ -18,7 +19,7 @@ MODES = ("photos", "video", "panorama", "spherical")
 EXPORT = "Export an uncropped 2:1 equirectangular MP4, then select 360 video."
 PROBE_FIELDS = (
     "stream=index,width,height,codec_name,pix_fmt,avg_frame_rate,time_base,"
-    "start_pts,duration_ts,nb_frames,duration:stream_tags=handler_name:"
+    "start_pts,duration_ts,nb_frames,duration,color_space,color_transfer,color_primaries:stream_tags=handler_name:"
     "stream_side_data=rotation:stream_disposition=attached_pic"
 )
 
@@ -90,7 +91,26 @@ def plan(mode, path, streams):
                 next="Choose Video or use the sampled frames with Photos.")
 
 
-def inspect(mode, source, cancel=None):
+def _inspect_panoramas(files, cancel, status):
+    def check(file):
+        if cancel and cancel.is_set():
+            raise InterruptedError("Cancelled")
+        rows = probe(file)
+        return (len(rows) == 1 and rows[0].get("height") and rows[0].get("width") == rows[0]["height"] * 2
+                and not any(d.get("rotation", 0) for d in rows[0].get("side_data_list", [])))
+
+    # Probe a bounded window at a time. Report the first bad image in input order.
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="Panorama probe") as pool:
+        for offset in range(0, len(files), 16):
+            checks = pool.map(check, files[offset:offset + 16])
+            for number, valid in enumerate(checks, offset + 1):
+                if not valid:
+                    raise ValueError(f"Photo {number} must be an upright stitched 2:1 panorama.")
+                if status and (number % 4 == 0 or number == len(files)):
+                    status(f"Checking source · {number} / {len(files)}")
+
+
+def inspect(mode, source, cancel=None, *, status=None):
     path = Path(source).expanduser().resolve(strict=True)
     if mode in ("photos", "panorama"):
         if not path.is_dir():
@@ -99,14 +119,7 @@ def inspect(mode, source, cancel=None):
         if len(files) < 2:
             raise ValueError("Choose at least two overlapping photos from different positions.")
         if mode == "panorama":
-            for i, file in enumerate(files, 1):
-                if cancel and cancel.is_set():
-                    raise InterruptedError("Cancelled")
-                rows = probe(file)
-                if (len(rows) != 1 or not rows[0].get("height")
-                        or rows[0].get("width") != rows[0]["height"] * 2
-                        or any(d.get("rotation", 0) for d in rows[0].get("side_data_list", []))):
-                    raise ValueError(f"Photo {i} must be an upright stitched 2:1 panorama.")
+            _inspect_panoramas(files, cancel, status)
         return dict(route=mode, count=len(files), ready=True,
                     next="Use one ordered sequence with overlapping positions.")
     if not path.is_file():
@@ -116,16 +129,31 @@ def inspect(mode, source, cancel=None):
     return plan(mode, path, probe(path))
 
 
-def graph(tracks, fps, indices=None):
+def max2_projector():
+    special = Path.home() / ".local/share/lichtfeld-capture-bridge/ffmpeg"
+    command = (str(special) if special.is_file() and not os.getenv("CAPTURE_BRIDGE_FFMPEG")
+               else tool("ffmpeg"))
+    help_text = subprocess.run([command, "-hide_banner", "-h", "filter=v360_vulkan"],
+                               capture_output=True, timeout=10).stdout
+    if b"gopromax" not in help_text or b"overlap" not in help_text:
+        raise ValueError("FFmpeg lacks v360_vulkan with gopromax and overlap. " + EXPORT)
+    return command
+
+
+def graph(tracks, fps, indices=None, *, movie_width=None):
     # For 5888 x 1920, two 1984-wide outer faces each include 64 overlap pixels.
     a, b = tracks
     selector = f"fps={fps}"
     if indices is not None:
         selector = "select=" + "+".join(f"eq(n\\,{i})" for i in indices)
     stage = selector + ",format=yuv420p,hwupload"
+    # MAX2 uses full-range samples. Raw pipes carry no range metadata, so
+    # convert to video levels once, while reducing aliasing for 2K output.
+    scale = (f",scale={movie_width}:{movie_width//2}:in_range=full:out_range=tv:flags=bicubic"
+             if movie_width else "")
     return (f"[0:{a}]{stage}[a];[0:{b}]{stage}[b];"
             "[a][b]v360_vulkan=input=gopromax:overlap=64:output=e:w=4096:h=2048,"
-            "hwdownload,format=yuv420p[out]")
+            f"hwdownload,format=yuv420p{scale}[out]")
 
 
 def verify_timestamps(path, tracks, cancel, expected):
@@ -185,9 +213,7 @@ def sample(mode, source, dest, fps=1.0, limit=12, cancel=None, *, record_indices
     job = plan(mode, path, streams)
     if not job["ready"]:
         raise ValueError(job["next"])
-    special = Path.home() / ".local/share/lichtfeld-capture-bridge/ffmpeg"
-    ffmpeg = (str(special) if job["route"] == "gopro_eac" and special.is_file()
-              and not os.getenv("CAPTURE_BRIDGE_FFMPEG") else tool("ffmpeg"))
+    ffmpeg = max2_projector() if job["route"] == "gopro_eac" else tool("ffmpeg")
     args = [ffmpeg, "-nostdin", "-v", "error", "-xerror"]
     if cancel.is_set():
         raise InterruptedError("Cancelled")
@@ -195,10 +221,6 @@ def sample(mode, source, dest, fps=1.0, limit=12, cancel=None, *, record_indices
     if rate <= 0:
         raise ValueError("Cannot establish a positive frame rate.")
     if job["route"] == "gopro_eac":
-        help_text = subprocess.run([ffmpeg, "-hide_banner", "-h", "filter=v360_vulkan"],
-                                   capture_output=True, timeout=10).stdout
-        if b"gopromax" not in help_text or b"overlap" not in help_text:
-            raise ValueError("FFmpeg lacks v360_vulkan with gopromax and overlap. " + EXPORT)
         stamps = verify_timestamps(path, job["tracks"], cancel, int(streams[0]["nb_frames"]))
         indices = None
         if record_indices or start:

@@ -1,0 +1,27 @@
+.cb-step, .cb-caption, .cb-key { color: @{text_dim}; }
+.cb-num { background-color: @{surface_bright}; border-radius: @{radius.round}dp; }
+.cb-line { background-color: @{border}; }
+.cb-step.active { color: @{primary}; }
+.cb-step.active .cb-num, .cb-badge {
+    color: @{primary};
+    background-color: @{alpha(primary,0.15)};
+}
+.cb-step.complete .cb-num, .cb-summary.ready .cb-badge {
+    color: @{success};
+    background-color: @{alpha(success,0.15)};
+}
+.cb-summary {
+    background-color: @{alpha(primary,0.055)};
+    border-color: @{alpha(primary,0.25)};
+    border-radius: @{radius.surface}dp;
+}
+.cb-summary.ready { background-color: @{alpha(success,0.05)}; border-color: @{alpha(success,0.3)}; }
+.cb-summary.alert { background-color: @{alpha(warning,0.05)}; border-color: @{alpha(warning,0.45)}; }
+.cb-summary.alert .cb-title { color: @{blend(warning,text,0.55)}; }
+.cb-title, .cb-value { color: @{text}; }
+.cb-badge { border-radius: @{radius.control}dp; }
+.cb-history-heading { color: @{text}; }
+.cb-time, .cb-detail { color: @{text_dim}; }
+.cb-record { border-left-color: @{alpha(primary,0.35)}; }
+.cb-actions { border-top-color: @{border}; }
+.cb-reason { color: @{text}; border-left-color: @{warning}; background-color: @{alpha(warning,0.08)}; }

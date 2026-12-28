@@ -4,10 +4,10 @@
 
 ## 安裝
 
-1. 更新前請關閉 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9)。需支援外掛 API v1、面板及能力註冊。
-2. [下載 v0.2.1 外掛 ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.2.1/lichtfeld_capture_bridge.zip)，或從原始碼打包 `dist/lichtfeld_capture_bridge.zip`。解壓到下列外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`。
+1. 更新前請關閉 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49)。需支援外掛 API v1、面板及能力註冊。
+2. 使用 [main 原始碼](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/archive/refs/heads/main.zip) 打包 0.3.0。將 `dist/lichtfeld_capture_bridge.zip` 解壓到下方外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`。更新前請保留本機設定與權重。
 
-| 系統 | 自行打包指令（選用） | 外掛目錄 |
+| 系統 | 打包指令 | 外掛目錄 |
 | --- | --- | --- |
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
@@ -15,6 +15,8 @@
 3. 在 **Plugin Marketplace** 載入 **Capture Bridge**。參閱[介面操作](../README.zh-TW.md#介面操作)與[模型條款](../THIRD_PARTY_NOTICES.zh-TW.md)。
 
 ## 本機模型
+
+只使用 Studio SLAM 時可直接前往[影音工具](setup.zh-TW.md#影音工具)。
 
 使用 Python 3.12、Git 和 CUDA。已設定模型環境可跳過此步驟。
 
@@ -183,6 +185,25 @@ Capture Bridge 會自動執行以下 [COLMAP 指令](https://colmap.github.io/cl
 
 中斷後，請在**同一工作目錄**用相同模型和素材重新開始重建。程式可以重用 `.capture-bridge-cache/` 中相符的已完成批次。讀圖、載入模型、拼接與匯出仍會重新執行。每批影像組合改變時，可能要重新推論。快取包含私有場景的幾何資料，完成後會保留。需要釋出空間時，請先確認沒有工作在使用該目錄，再刪除這個快取資料夾。
 
+## Studio SLAM
+
+長影片建議選 **Studio SLAM**，範圍保留 **完整影片**。系統追蹤整個指定區間，**智慧選幀** 決定哪些視角交給訓練。此引擎不需 Meta 權重。
+
+| 設定 | 預設值 | 作用 |
+| --- | --- | --- |
+| **範圍** | 完整影片 | 一般單部影片、已拼接 2:1 影片及 MAX2 可選 **指定時間**。起點與終點以整秒輸入，包含起點、不含終點。終點填 0 會處理到片尾。 |
+| **取樣幀率** 或 **播放幀率**、**全景解析度** | 10 fps、2K | MAX2 與 360° 照片會轉為 2048 × 1024 或 4096 × 2048 影片。MAX2 最高取到來源幀率，照片序列會保留每張照片，播放幀率決定序列長度。 |
+| **解析度上限** | 原始解析度 | 已拼接影片預設直接使用原檔，指定剪輯範圍或縮小尺寸時才重新編碼。 |
+| **SLAM 追蹤幀率** | 30 | 每秒追蹤的影格數，受可用影格數限制。 |
+| **智慧選幀** | 開啟 | 優先選擇清晰且分布在不同位置的視角。清晰度門檻為中位數的 80%，最大重疊率 70%。關閉後保留所有 SLAM 關鍵幀。 |
+| **匯出目標** | 自動 | 影片預設以[每秒 2 幀](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/include/slam/session.hpp#L876-L879)為目標。在 **SLAM 設定** 可指定關鍵幀數或匯出幀率。每組全景匯出六個視角。影片過短或模糊時，組數可能少於指定值。 |
+| **忽略天空** | 開啟 | Studio 支援且有權重時可排除天空特徵點，不會產生 3DGS 遮罩。 |
+| **稠密深度** | 關閉 | 適用於一般影片與相容的校正素材，可能需要下載深度模型並使用更多顯存。全景維持稀疏追蹤。 |
+
+- **開始重建** 會在背景準備 COLMAP。可依階段查看速度和預估剩餘時間。匯出後可比較追蹤幀數、實際視角數與 Studio 回報的均方根誤差。若有片段未匯出視角，面板會提示，訓練前請檢查涵蓋範圍。
+- **即時追蹤** 會用 [Studio Capture](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) 開啟錄影，投影確認後開始追蹤。**檢查遮罩** 會先開啟遮罩編輯器，可依 Studio 版本檢查行人、拍攝者和範圍設定。後續追蹤與匯出由 Capture 接手。請使用空白專案並先關閉原有的 Capture 素材。
+- **多部影片資料夾** 至少需要兩部視野重疊的一般影片。外掛會在新工作目錄建立影片連結。若系統不允許符號連結，請使用同一磁碟，並保留原檔。平行追蹤與子地圖合併由 Studio 處理。此模式不適用於無關場景或多部全景影片。
+
 ## 輸入資料
 
 | 來源 | 需求 |
@@ -191,13 +212,13 @@ Capture Bridge 會自動執行以下 [COLMAP 指令](https://colmap.github.io/cl
 | 影片 | 單軌 MP4、MOV、MKV 或 AVI。已測 H.264 MP4。按「在 Studio Capture 追蹤影片」可交由 Studio 邊播放邊追蹤。該流程由 Studio 獨立管理，可能下載深度模型權重。 |
 | 360° 照片 | 依編號排序的正向 2:1 全景圖。Studio SLAM 需要相同副檔名，會轉成中間影片。 |
 | 360° 影片 | 已拼接、方向正確的 2:1 影片。請人工確認接縫和投影。 |
-| GoPro MAX2 | 選擇「360° 影片」及相容的雙軌 `.360`。本機模型可指定起點，Studio SLAM 和自訂模型從片頭取樣。 |
+| GoPro MAX2 | 選擇「360° 影片」及相容的雙軌 `.360`。Studio SLAM 可選整段或時間範圍，本機模型可指定起點，自訂模型從片頭取樣。 |
 | Insta360 X5／X6 | 實驗性 `.insv` 僅限 **Studio SLAM**，需保留校正資訊及配套檔案。模型推論請先匯出已拼接的 MP4。 |
 | COLMAP 資料集 | 指定含 `images/` 及 `sparse/0/` 或 `sparse/` 的根目錄。cameras、images 和 points3D 皆須有資料，且同為文字或二進位格式。 |
 
 ### 專案目錄
 
-按**開始重建**，系統會在來源檔案或資料夾旁建立獨立目錄。來源唯讀或需改用其他磁碟時，勾選**自訂工作目錄**。請一起保留資料集和專案，每次匯入都會建立新的訓練目錄。
+按**開始重建**，系統會在來源檔案或資料夾旁建立獨立目錄。來源唯讀或需改用其他磁碟時，勾選**自訂輸出**。請一起保留資料集和專案，每次匯入都會建立新的訓練目錄。
 
 ```text
 flight.mp4
@@ -215,6 +236,10 @@ flight.mp4.lichtfeld/
 ```
 
 以上以本機模型為例，兩種強化方式擇一。專案清單只會新增此 `.licht`，請注意清單的搜尋或篩選條件。只有原本的空白專案仍可用時，Studio 才會自動載入。若已有工作，請先儲存並開啟空白專案，再按**匯入資料集**。現有 COLMAP 資料夾仍可單獨**檢查資料集**。只有按**開始訓練**才會訓練。取消或失敗可能留下紀錄。請勿公開執行目錄，請求檔含本機路徑。
+
+Studio SLAM 的工作目錄包含 `studio.log`、`slam.json` 及 `dataset/`。依素材另有 `clips/`、`panorama.mp4` 或 `clip.mp4`，轉檔時會寫入 `encode.log`。互動模式由 Studio Capture 控制後續匯出。
+
+在 `slam.json` 可查閱素材處理與 SLAM 匯出各自的秒數。全景會列出完整組數、首末幀與最大幀距。多部影片會列出未匯出的片段索引，從 0 起算。只在總幀數、幀率已知且未降低追蹤幀率時列出追蹤百分比。若 Studio 有回報天空篩選狀態，請對照 `sky_filter` 與要求的 `settings.ignore_sky`。
 
 ### 重建強化
 
@@ -241,11 +266,11 @@ git -C "$hub/facebookresearch_dinov3_$rev" checkout --detach "$rev"
 
 ## 影音工具
 
-Studio SLAM 需要支援 `--slam`、`--slam-no-dense` 和 `--slam-equirectangular` 的版本。
+Studio SLAM 需要支援 `--slam`、`--slam-no-dense`、`--slam-equirectangular` 和 `--slam-frame-select`。關閉天空篩選需支援 `--slam-no-sky-mask`。建議使用上述實測版本。
 
-影片與全景檢查需要 `ffprobe`。影片取樣需要 FFmpeg。Studio SLAM 處理全景照片序列時需安裝支援影像序列、縮放和 libx264 的 `ffmpeg`。可透過 `CAPTURE_BRIDGE_FFPROBE`、`CAPTURE_BRIDGE_FFMPEG`、`CAPTURE_BRIDGE_STUDIO` 指定路徑。Linux 可自動偵測目前的 Studio 執行檔。
+影片與全景檢查需要 `ffprobe`。影片取樣需要 FFmpeg。Studio SLAM 處理剪輯、縮放、MAX2 或全景照片序列時，需要支援影像序列、原始視訊、縮放和 libx264 的 `ffmpeg`。可透過 `CAPTURE_BRIDGE_FFPROBE`、`CAPTURE_BRIDGE_FFMPEG`、`CAPTURE_BRIDGE_STUDIO` 指定路徑。Linux 可自動偵測目前的 Studio 執行檔。
 
-MAX2 另需 Vulkan。用 `ffmpeg -hide_banner -h filter=v360_vulkan` 確認支援 `gopromax` 和 `overlap`。可將投影專用版本放在 `~/.local/share/lichtfeld-capture-bridge/ffmpeg`，編碼器仍由 PATH 尋找。自行指定的 FFmpeg 必須支援兩個階段。廠商原檔無法讀取時，可從 GoPro Player 或 Insta360 Studio 匯出完整的 2:1 全景 MP4。
+MAX2 另需 Vulkan。用 `ffmpeg -hide_banner -h filter=v360_vulkan` 確認支援 `gopromax` 和 `overlap`。可將支援縮放和原始視訊輸出的投影專用版本放在 `~/.local/share/lichtfeld-capture-bridge/ffmpeg`，編碼器仍由 PATH 尋找。自行指定的 FFmpeg 必須支援兩個階段。廠商原檔無法讀取時，可從 GoPro Player 或 Insta360 Studio 匯出完整的 2:1 全景 MP4。
 
 ## 開發
 
