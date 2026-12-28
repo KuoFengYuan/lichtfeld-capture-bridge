@@ -15,6 +15,11 @@ from math import ceil
 from pathlib import Path
 import re
 
+if __package__:
+    from .commands import run_command
+else:  # Command line or model process, with the plugin root on its import path.
+    from commands import run_command
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PHOTOS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 VIDEOS = {".mp4", ".mov", ".avi", ".mkv"}
@@ -348,32 +353,26 @@ def sample(mode, source, dest, fps=DEFAULT_SAMPLE_FPS, limit=None, cancel=None, 
                 (stage / "projection.txt").write_text(args[pos + 1], encoding="utf-8")
                 args[pos:pos + 2] = ["-/filter_complex", "projection.txt"]
         label = "Sampling panoramas" if mode == "spherical" else "Sampling video frames"
+        last = 0
+
+        def progress(_, *, final):
+            nonlocal last
+            count = _sampled_count(stage / "progress.txt")
+            if count > last:
+                last = count
+                percent = f" / {expected:,} · {min(99, 100 * count // expected)}%" if expected else ""
+                status(f"{label} · {count:,}{percent}")
+
         if status:
             args += ["-progress", "progress.txt", "-nostats"]
-            last = 0
             status(label)
         if limit is not None:
             args += ["-frames:v", str(limit)]
         args += ["-an", "-map_metadata", "-1", "-q:v", "2", "frames/%06d.jpg"]
-        with (stage / "ffmpeg.log").open("wb") as log:
-            with subprocess.Popen(args, cwd=stage, stderr=log, stdout=subprocess.DEVNULL,
-                                  creationflags=NO_WINDOW) as proc:
-                while proc.poll() is None:
-                    if cancel.wait(0.1):
-                        proc.terminate()
-                        try:
-                            proc.wait(timeout=3)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                        raise InterruptedError("Cancelled")
-                    if status:
-                        count = _sampled_count(stage / "progress.txt")
-                        if count > last:
-                            last = count
-                            percent = f" / {expected:,} · {min(99, 100 * count // expected)}%" if expected else ""
-                            status(f"{label} · {count:,}{percent}")
-                if proc.returncode:
-                    raise ValueError("FFmpeg decode or projection failed. Check the video mode and GPU.")
+        try:
+            run_command(args, stage / "ffmpeg.log", cancel, monitor=progress if status else None, cwd=stage)
+        except RuntimeError as error:
+            raise ValueError("FFmpeg decode or projection failed. Check the video mode and GPU.") from error
         images = list(frames.glob("*.jpg"))
         if "frames" in job and len(images) != len(job["frames"]):
             raise ValueError("Projected frame count differs from the MAX2 timestamp selection.")

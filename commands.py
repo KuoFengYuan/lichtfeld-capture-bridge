@@ -51,23 +51,73 @@ def _stop(proc):
     proc.wait()
 
 
-def run_command(cmd, log, cancel, *, status=None, monitor=None, producer=None):
+# Studio exits without unloading plugins or running atexit handlers, and it can crash. In every case
+# the OS closes its handles, so the guards below wait for that instead of relying on Studio.
+GUARD = 'read -r _; kill -s TERM -- "-$1"; sleep 4; kill -s KILL -- "-$1"'
+
+
+def _guard_group(proc):
+    guard = subprocess.Popen(["/bin/sh", "-c", GUARD, "capture-bridge-guard", str(proc.pid)],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+
+    def dismiss():
+        with guard:
+            guard.kill()  # Before the pipe closes, or the guard would signal the group.
+
+    return dismiss
+
+
+def _guard_job(proc):
+    # Windows ends every process in this job once its last handle closes.
+    import ctypes
+    from ctypes import wintypes
+
+    class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("times", ctypes.c_int64 * 2), ("flags", ctypes.c_uint32), ("working_set", ctypes.c_size_t * 2),
+                    ("processes", ctypes.c_uint32), ("affinity", ctypes.c_size_t), ("classes", ctypes.c_uint32 * 2),
+                    ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    limits = Limits(flags=0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # A refused job only loses this safeguard. Cancellation still works.
+    if job and kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        kernel.AssignProcessToJobObject(job, int(proc._handle))
+
+    def dismiss():
+        if job:
+            kernel.CloseHandle(job)
+
+    return dismiss
+
+
+def run_command(cmd, log, cancel, *, status=None, monitor=None, producer=None, cwd=None):
     """Pipe raw frames directly between processes. Always reap both, even on launch failure."""
     if cancel.is_set():
         raise InterruptedError("Cancelled")
-    opts = dict(start_new_session=os.name == "posix",
+    guard = _guard_group if os.name == "posix" else _guard_job
+    opts = dict(start_new_session=os.name == "posix", cwd=cwd,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     with log.open("wb") as output, log.open("rb") as reader:
         upstream = None
         workers = []
+        guards = []
         try:
             if producer:
                 upstream = subprocess.Popen(producer, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                             stderr=output, **opts)
                 workers.append(upstream)
+                guards.append(guard(upstream))
             try:
                 workers.append(subprocess.Popen(cmd, stdin=upstream.stdout if upstream else subprocess.DEVNULL,
                                                 stdout=output, stderr=subprocess.STDOUT, **opts))
+                guards.append(guard(workers[-1]))
             finally:
                 if upstream:
                     # Allow the OS to signal a broken pipe if the encoder stops reading.
@@ -89,3 +139,5 @@ def run_command(cmd, log, cancel, *, status=None, monitor=None, producer=None):
         finally:
             for proc in reversed(workers):
                 _stop(proc)
+            for dismiss in guards:
+                dismiss()

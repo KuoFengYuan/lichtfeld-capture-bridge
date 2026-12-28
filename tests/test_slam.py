@@ -533,7 +533,43 @@ class PreviewTests(unittest.TestCase):
         self.assertIn("Equirectangular", self.flow.message)
 
 
+HELPERS = ("taskkill", "/bin/sh")
+# Runs a worker the way the panel does, then leaves without cleanup once told to.
+HOST = """import os, sys, threading
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from commands import run_command
+running = threading.Event()
+threading.Thread(target=run_command, args=(sys.argv[3:], Path(sys.argv[2]), threading.Event()),
+                 kwargs={"monitor": lambda data, final: running.set()}, daemon=True).start()
+running.wait()
+print("running", flush=True)
+sys.stdin.readline()
+os._exit(0)
+"""
+
+
+def wrapped_program(root, server):
+    # The Windows COLMAP package includes COLMAP.bat, which runs colmap.exe as a grandchild.
+    program = "import socket, sys; socket.create_connection(('127.0.0.1', int(sys.argv[1]))).recv(1)"
+    wrapper = Path(root) / "colmap.bat"
+    wrapper.write_text("@%*\n" if os.name == "nt" else '"$@"\nexit $?\n')
+    shell = [] if os.name == "nt" else ["sh"]
+    return [*shell, str(wrapper), sys.executable, "-c", program, str(server.getsockname()[1])]
+
+
 class ProcessTests(unittest.TestCase):
+    def assert_ended(self, peer):
+        # The OS closes the connection when the program ends. Closing our side frees a survivor.
+        with peer:
+            peer.settimeout(8)
+            try:
+                self.assertEqual(peer.recv(1), b"")
+            except ConnectionResetError:
+                pass
+            except TimeoutError:
+                self.fail("The wrapped program is still running")
+
     def test_carriage_returns_and_split_records(self):
         events = []
         reader = progress.SlamProgress(events.append)
@@ -565,7 +601,7 @@ class ProcessTests(unittest.TestCase):
 
         def launch(*args, **kwargs):
             child = popen(*args, **kwargs)
-            if args[0][0] != "taskkill":
+            if args[0][0] not in HELPERS:
                 spawned.append(child)
             return child
 
@@ -584,12 +620,11 @@ class ProcessTests(unittest.TestCase):
 
     def test_cancel_stops_both_processes(self):
         cancel = threading.Event()
-        created = []
+        created, guards = [], []
         popen = subprocess.Popen
         def launch(*args, **kwargs):
             proc = popen(*args, **kwargs)
-            if args[0][0] != "taskkill":
-                created.append(proc)
+            (guards if args[0][0] in HELPERS else created).append(proc)
             if len(created) == 2:
                 cancel.set()
             return proc
@@ -598,19 +633,14 @@ class ProcessTests(unittest.TestCase):
             cmd = [sys.executable, "-c", "import time; time.sleep(20)"]
             commands.run_command(cmd, Path(tmp) / "worker.log", cancel, producer=cmd)
         self.assertEqual(len(created), 2)
-        self.assertTrue(all(p.poll() is not None for p in created))
+        self.assertTrue(all(p.poll() is not None for p in created + guards))
 
     def test_cancel_stops_program_behind_wrapper(self):
-        # The Windows COLMAP package includes COLMAP.bat, which runs colmap.exe as a grandchild.
-        program = "import socket, sys; socket.create_connection(('127.0.0.1', int(sys.argv[1]))).recv(1)"
         cancel = threading.Event()
         peers = []
         with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp,
               socket.create_server(("127.0.0.1", 0)) as server):
             server.settimeout(30)
-            wrapper = Path(tmp) / "colmap.bat"
-            wrapper.write_text("@%*\n" if os.name == "nt" else '"$@"\nexit $?\n')
-            shell = [] if os.name == "nt" else ["sh"]
 
             def cancel_once_running(data, *, final):
                 if not peers:
@@ -618,15 +648,22 @@ class ProcessTests(unittest.TestCase):
                     cancel.set()
 
             with self.assertRaises(InterruptedError):
-                commands.run_command([*shell, str(wrapper), sys.executable, "-c", program,
-                                      str(server.getsockname()[1])],
-                                     Path(tmp) / "worker.log", cancel, monitor=cancel_once_running)
-            # The OS closes the connection when the program ends. Closing our side frees a survivor.
-            with peers[0] as peer:
-                peer.settimeout(5)
-                try:
-                    self.assertEqual(peer.recv(1), b"")
-                except ConnectionResetError:
-                    pass
-                except TimeoutError:
-                    self.fail("The wrapped program is still running after cancellation")
+                commands.run_command(wrapped_program(tmp, server), Path(tmp) / "worker.log", cancel,
+                                     monitor=cancel_once_running)
+            self.assert_ended(peers[0])
+
+    def test_program_ends_when_studio_exits_or_crashes(self):
+        for crash in (False, True):
+            with (self.subTest(crash=crash), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp,
+                  socket.create_server(("127.0.0.1", 0)) as server):
+                server.settimeout(30)
+                cmd = [sys.executable, "-c", HOST, str(Path(commands.__file__).parent), str(Path(tmp) / "worker.log"),
+                       *wrapped_program(tmp, server)]
+                with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
+                    try:
+                        peer = server.accept()[0]
+                        self.assertEqual(host.stdout.readline().strip(), b"running")
+                    finally:
+                        if crash:
+                            host.kill()
+                self.assert_ended(peer)
