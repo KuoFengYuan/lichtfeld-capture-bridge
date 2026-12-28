@@ -4,16 +4,22 @@
 
 ## Studio 架構
 
-本外掛參照 LichtFeld Studio `2de8f4f49`，在 Studio 內執行，不修改宿主程式。
+本外掛參照 LichtFeld Studio `1080732c8`，在 Studio 內執行，不修改宿主程式。
 
 | 職責 | Capture Bridge | Studio 參照 |
 | --- | --- | --- |
-| 生命週期與介面 | `__init__.py` 在載入時註冊 `panels/main_panel.py`，卸載時移除。 | [外掛範本](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/templates.py) |
-| 模型探索 | `models.py` 啟動本機程序，`providers.py` 尋找已載入的自訂外掛。 | [能力註冊](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capabilities.py) |
-| 擷取 | `bridge.py` 檢查素材，`reconstruction.py` 在背景建立資料集。播放追蹤按鈕交由 Studio 處理。 | [Capture 控制器](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/controller.py) |
-| 匯入 | `workflow.py` 從佇列讀取結果，建立新輸出目錄，並以 `min_track_length=0` 呼叫 `load_file`，保留沒有特徵軌跡的初始點。 | [Capture 資料交接](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/handoff.py) |
-| 專案 | 在同一個空白專案載入，確認輸出與資料路徑後呼叫 `project_save_as`，只登錄本次的 `.licht`。 | [Studio 專案清單](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
-| 訓練 | 核對已儲存專案的 UUID 和路徑（未儲存時核對場景代次），檢查資料與輸出路徑、訓練器狀態、參數和覆寫衝突。暫停、停止與儲存由 Studio 管理。 | [訓練面板](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
+| 生命週期與介面 | [外掛面板](../panels/main_panel.py) 使用原生控制項，搭配 [RML 進度摘要](../panels/main_panel.rml)，註冊與卸載均由 Studio 管理。 | [外掛範本](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/templates.py) |
+| 模型探索 | `models.py` 啟動本機程序，`providers.py` 尋找已載入的自訂外掛。 | [能力註冊](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capabilities.py) |
+| 擷取 | [素材準備](../capture_media.py) 和 [SLAM 匯出](../slam.py) 在背景執行。[互動預覽](../preview.py) 由主執行緒交給 Capture。 | [Capture 控制器](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/controller.py) |
+| 匯入 | `workflow.py` 從佇列讀取結果，建立新輸出目錄，並以 `min_track_length=0` 呼叫 `load_file`，保留沒有特徵軌跡的初始點。 | [Capture 資料交接](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) |
+| 專案 | 在同一個空白專案載入，確認輸出與資料路徑後呼叫 `project_save_as`，只登錄本次的 `.licht`。 | [Studio 專案清單](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
+| 訓練 | 核對已儲存專案的 UUID 和路徑（未儲存時核對場景代次），檢查資料與輸出路徑、訓練器狀態、參數和覆寫衝突。暫停、停止與儲存由 Studio 管理。 | [訓練面板](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/training_panel.py) |
+
+面板依循 [Studio 介面設計規範](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/docs/docs/development/ui-design-language.md) 與[混合式面板範例](https://github.com/MrNeRF/LichtFeld-Studio/tree/1080732c83ed9340e41ace52ed75515011e94c49/docs/plugins/examples/03_hybrid_plugin)。進度列顯示目前階段，讀取 [Studio 進度事件](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/app/include/app/slam_cli_progress.hpp) 及 FFmpeg 編碼統計。初始解碼不計入編碼速度，SLAM 速度依終端機顯示的約略幀數估算。模型的步驟編號表示里程碑。
+
+取消 Studio 的[原生檔案或資料夾選擇器](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs/py_ui.cpp#L3487-L3510)時會保留原路徑。訓練結束時，面板會等模型存檔完畢，依[訓練器回報的結束原因](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs/module.cpp#L1167-L1188)顯示完成、手動停止或失敗。
+
+[SLAM 參數](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/core/argument_parser.cpp#L837-L854) 由外掛轉交給 Studio。[關鍵幀篩選](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/colmap_export.cpp#L3409-L3424) 與[多部影片的平行追蹤](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/include/slam/session.hpp#L86-L96) 均由 Studio 負責。外掛驗證 `images.bin` 中的影像參照、各片段匯出情形與全景六視角組，並將統計寫入 `slam.json`。
 
 ## 本機推論
 
@@ -102,7 +108,47 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 ## 拍攝限制
 
-MAX2 目前需兩條 5888 × 1920、全範圍 8 位元 GoPro H.265 影像軌，封包時間戳必須相同。投影依實際軌道索引與 64 像素重疊區處理。本機模型直接讀取 4096 × 2048 JPEG，在 `sample/capture.json` 保留原始幀號、PTS 和時間基準。Studio SLAM 才會轉成 2048 × 1024 H.264 中間影片。自訂引擎會收到全景照片資料夾。請人工檢查接縫。INSV 的[宿主校正流程](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/slam/recording_calibration.cpp#L359-L416) 取決於鏡頭資訊與軌道配置。
+MAX2 目前需兩條 5888 × 1920、全範圍 8 位元 GoPro H.265 影像軌，封包時間戳必須相同。投影依實際軌道索引與 64 像素重疊區處理。本機模型直接讀取 4096 × 2048 JPEG，在 `sample/capture.json` 保留原始幀號、PTS 和時間基準。Studio SLAM 將投影後的影格直接送入 H.264 編碼器，先把全範圍轉為影片亮度範圍。2K 模式會將 4K 投影縮小。自訂引擎會收到全景照片資料夾。請人工檢查接縫。INSV 的[宿主校正流程](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/recording_calibration.cpp#L364-L418) 取決於鏡頭資訊與軌道配置。
+
+## Studio SLAM 實測
+
+**一段私人 GoPro MAX2 實拍錄影** · 173.7 秒 · 兩條 5888 × 1920、29.97 fps 影像軌 · 每秒取樣 10 幀，共 1,737 幀全景。僅使用影片，不匯入外部相機姿態或點雲。
+
+**設備與軟體** · RTX 5070 12 GB · Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04.4 · [Studio 1080732c8](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) · [FFmpeg](../THIRD_PARTY_NOTICES.zh-TW.md#影音工具和資料) 9.1.git 用於 Vulkan 投影，6.1.1 用於 H.264 編碼（veryfast、CRF 15）。
+
+### 2K 全片處理
+
+為了比較同一段完整影片，測試直接呼叫 [0.2.1 取樣流程](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/4542b982285d20f53c153d98d01a2aec3fb378b8/bridge.py#L168-L200)，將上限調至面板範圍外的 1,800 幀。兩組使用相同的 Studio 設定。SLAM 以最高 30 fps 追蹤 2K 影片，關閉稠密深度。選幀門檻為清晰度中位數的 80%，最大重疊率 70%。每組全景匯出六個視角。
+
+每種流程各跑三次，交替先後順序。耗時與中間檔大小取中位數，視角數列出範圍。直接編碼使資料集準備時間縮短 **23.5%**，中間檔減少 **78.5%**。中間檔只計算 JPEG 序列和 MP4，不含原檔與匯出資料。
+
+| 流程 | 素材處理 | SLAM 與匯出 | 全程含驗證 | 中間檔 | 匯出視角 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| JPEG → MP4 | 58.93 秒 | 29.14 秒 | 88.09 秒 | 1,625 MB | 1,470–1,476 |
+| 直接編碼 MP4 | 39.46 秒 | 27.94 秒 | 67.42 秒 | 349 MB | 1,512–1,518 |
+
+另一次畫質測試中，0.3.0 追蹤到 1,733 幀，匯出 253 組全景（1,518 個視角），Studio 回報 RMSE 為 1.10 px。下表以兩組共同保留的 19 個時間點、114 個視角計分。
+
+| 2K 輸入流程 | 訓練／測試視角 | 資料集準備 | 3DGS | PSNR | SSIM | LPIPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4K JPEG 序列 → 2K 影片 | 1,440／120 | 89.26 秒 | 67.09 秒 | 22.882 dB | 0.837 | 0.270 |
+| 直接編碼 2K 影片 | 1,380／138 | 66.37 秒 | 66.61 秒 | 22.887 dB | 0.838 | 0.267 |
+
+### 2K 與 4K
+
+第二組實驗重新切分資料，比較共同保留的 23 個時間點、138 個視角。從 [Studio 儲存的評估影像](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/training/metrics/metrics.cpp#L2655-L2710) 取出渲染圖，分別以 2K 和 4K 來源作為參考。1024 px 的影像以 2 × 2 像素取平均，統一在 512 × 512 計分。在這段錄影中，**2K** 較快，兩種參考下的分數也最高。4K 地圖點較多（94,281 比 55,196）。
+
+| 來源與訓練視角邊長 | 訓練／測試視角 | 資料集準備 | 3DGS | 以 2K 為參考的 PSNR | 以 4K 為參考的 PSNR |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2K · 512 px | 1,380／138 | 67.71 秒 | 65.21 秒 | 23.41 dB | 23.25 dB |
+| 4K · 512 px | 1,296／162 | 112.34 秒 | 73.87 秒 | 23.11 dB | 22.98 dB |
+| 4K · 1024 px | 1,296／162 | 112.34 秒 | 127.51 秒 | 23.19 dB | 23.06 dB |
+
+**方法與限制** · 3DGS 使用 MRNF、線性排程、15,000 次迭代、隨機種子 42、140 萬點上限，並指定 `--no-calibration-correction`。時間含評估與存檔。測試副本重新編排檔名，保證每個測試時間點的六個視角都不參與訓練，只對共同保留的視角取平均。SLAM 仍使用整段影片估計幾何。各組的訓練視角與編碼後的像素有差異，每個模型只訓練一次，第一組微小的 PSNR 差距不足以判定畫質優劣。這項實驗量測視角重現品質，沒有測量級幾何真值。
+
+**其他驗證** · 12 秒已拼接片段自動選幀匯出 114 個視角、保留全部關鍵幀為 138 個、指定 8 個關鍵幀為 48 個、指定每秒 1 幀為 72 個。從實拍影片擷取兩段重疊的一般影片，兩段都有匯出，共 36 個視角，耗時 2.63 秒。另以 180 張實拍衍生的 4K 全景照片測試標頭檢查，四路平行處理讓耗時中位數從 5.61 秒降至 1.50 秒，每種設定執行三次。以上時間不含訓練。
+
+Linux 介面測試涵蓋九種 Studio 主題與 1366 × 780 視窗。輸入兩段互不重疊的影片時，Studio 只匯出其中一段的視角，面板會標示**部分重建**。另測試了暫停、繼續並完成 2,500 步訓練，以及在另一輪訓練中途按停止。
 
 ## 驗證
 
@@ -115,7 +161,7 @@ Linux x86-64、RTX 5070、Studio `2de8f4f49`、Python 3.12、PyTorch 2.9.1+cu128
 | 同一段手機透視照片序列 | LoopMap 取 24 張，Omega 取 12 張，命令列各完成 500 步。 |
 | Studio SLAM 與自訂模型 | 先前驗證涵蓋手機照片、衍生影片、已拼接全景、MAX2 和合成牆面轉接器。 |
 
-上述測試驗證資料交接與訓練，無獨立測量真值。長篇 360° 影片可能需要分次執行。即時相機、持續即時效能及 X5／X6 原檔尚未實測。
+上述測試驗證資料交接與訓練，無獨立測量真值。長篇 360° 影片可用 Studio SLAM，也可分段交給本機模型。即時相機、持續即時效能及 X5／X6 原檔尚未實測。
 
 ## 走廊
 
@@ -187,7 +233,7 @@ CPU 姿態精修配對了 3,759 對影像，執行 3 輪三角化與光束法平
 
 ### 從照片到模型存檔
 
-測試設備為 Ubuntu 24.04、RTX 5070 12 GB、Core Ultra 7 265K 與 64 GB RAM，每種設定各跑一次。Studio 使用 MRNF，訓練 15,000 步，最終有 1,400,000 個高斯。隨機種子為 42，開啟去畸變，關閉校正修正。步數與室內掃描案例相同，早於 MRNF 預設的細化截止點。
+測試設備為 Ubuntu 24.04、RTX 5070 12 GB、Core Ultra 7 265K 與 64 GB RAM，每種設定各跑一次。Studio 使用 MRNF，訓練 15,000 步，最終有 1,400,000 個高斯。隨機種子為 42，開啟去畸變，關閉相機校正修正選項（`--no-calibration-correction`）。步數與室內掃描案例相同，早於 MRNF 預設的細化截止點。
 
 | 使用全部 100 張訓練 | 輸入尺寸 | 訓練與存檔 | 總耗時 | 訓練視角 PSNR |
 | --- | ---: | ---: | ---: | ---: |

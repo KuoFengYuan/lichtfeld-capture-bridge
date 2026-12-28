@@ -4,10 +4,10 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 
 ## Install
 
-1. Close [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) before updating. Use a build with plugin API v1, panels and capabilities.
-2. [Download the v0.2.1 plugin ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.2.1/lichtfeld_capture_bridge.zip) or build `dist/lichtfeld_capture_bridge.zip` from source. Extract the ZIP into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it.
+1. Close [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) before updating. Use a build with plugin API v1, panels and capabilities.
+2. Build 0.3.0 from the [main source tree](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/archive/refs/heads/main.zip). Extract `dist/lichtfeld_capture_bridge.zip` into the plugins folder below, keeping `lichtfeld_capture_bridge/pyproject.toml` directly under it. Preserve local settings and weights when updating.
 
-| System | Optional source build | Plugins folder |
+| System | Build from source | Plugins folder |
 | --- | --- | --- |
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
@@ -15,6 +15,8 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 3. Load **Capture Bridge** in **Plugin Marketplace**. See the [panel guide](../README.md#panel-guide) and check the [model terms](../THIRD_PARTY_NOTICES.md).
 
 ## Local models
+
+For Studio SLAM alone, skip to [Media tools](setup.md#media-tools).
 
 Use a Python 3.12 terminal with Git and CUDA. Skip this step if the worker is already installed.
 
@@ -183,6 +185,25 @@ For long sequences, choose a workspace with enough free space for sampled frames
 
 To reuse completed batches after a cancellation, run reconstruction again in the **same workspace** with the same model and inputs. The worker can reuse matching predictions in `.capture-bridge-cache/`. It still prepares inputs, loads the model and repeats alignment and export. Different batch boundaries can require new predictions. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
 
+## Studio SLAM
+
+For a long recording, choose **Studio SLAM** and keep **Full video**. The tracker reads the whole selected interval. **Smart keyframes** controls which views reach training. Meta checkpoints are optional for this plugin and unused by this engine.
+
+| Control | Default | Effect |
+| --- | --- | --- |
+| **Range** | Full video | For a single regular video, stitched 2:1 video or MAX2, **Time range** takes whole seconds from **Start** up to, but excluding, **End**. Zero for End means through the last frame. |
+| **Sample FPS** or **Playback FPS**, **Panorama size** | 10 fps, 2K | MAX2 and 360° photos create a 2048 × 1024 or 4096 × 2048 video. MAX2 sampling is capped at the source rate. Photo sequences keep every image. Playback FPS sets the sequence duration. |
+| **Size limit** | Original | Pass stitched video through when possible. Trim or shrink it only when requested. |
+| **SLAM FPS** | 30 | Tracking rate in frames per second, limited by available frames. |
+| **Smart keyframes** | On | Prefer sharp views spread across the route. Start at 80% of median sharpness and 70% maximum overlap. Turn off to keep all SLAM keyframes. |
+| **Export target** | Automatic | Video targets [2 fps by default](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/include/slam/session.hpp#L876-L879). Under **SLAM settings**, choose a keyframe count or a target rate. Each exported panorama supplies six faces. A short or blurry sequence may yield fewer groups. |
+| **Ignore sky** | On | Allow Studio to reject sky features when supported and weights are available. This does not create 3DGS masks. |
+| **Dense depth** | Off | Optional for regular video and compatible calibrated input. Studio may need depth weights and more GPU memory. Panorama tracking stays sparse. |
+
+- **Reconstruct** prepares COLMAP in the background. Check speed and estimated time by stage. At export, compare tracked frames, selected views and the RMSE reported by Studio. A warning identifies partial multi-clip coverage. Check all clips before training.
+- **Live tracking** opens the recording in [Studio Capture](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) and starts tracking once the projection is ready. **Review masks** opens the mask editor first. Check people, operator and range controls supported by your Studio build. Finish tracking and export in Capture. Use an empty project and close any previous Capture source first.
+- **Video folder** requires at least two overlapping perspective clips. The bridge links video files into a new job folder. Use the same drive if symbolic links are unavailable. Keep the originals in place. Studio owns parallel tracking and submap merging. Unrelated scenes and multiple panoramic clips are outside this mode.
+
 ## Inputs
 
 | Source | Requirements |
@@ -191,13 +212,13 @@ To reuse completed batches after a cancellation, run reconstruction again in the
 | Video | Single-track MP4, MOV, MKV or AVI. H.264 MP4 tested. Use **Track video in Studio Capture** for native playback tracking. Studio manages this separate session and may download depth weights. |
 | 360 photos | Upright stitched 2:1 images in numeric order. Studio SLAM needs one extension and uses a video intermediate. |
 | 360 video | Upright stitched 2:1 video. Inspect the seam and confirm projection manually. |
-| GoPro MAX2 | Select **360 video** and a compatible dual-track `.360`. Set **Start (s)** for either local model. Studio SLAM and custom providers start at the beginning. |
+| GoPro MAX2 | Select **360 video** and a compatible dual-track `.360`. Set **Start (s)** for either local model. Studio SLAM supports a full run or a range. Custom providers start at the beginning. |
 | Insta360 X5 / X6 | Experimental `.insv` with calibration and companion files in place, **Studio SLAM** only. For model inference export a stitched MP4. |
 | COLMAP dataset | Select a root with `images/` and nonempty cameras, images and points3D tables in `sparse/0/` or `sparse/`, all text or all binary. |
 
 ### Project layout
 
-**Reconstruct** writes a new run beside the selected file or folder. Choose **Custom workspace** for a different drive or read-only source. Keep datasets with their projects. Each import receives a fresh training directory.
+**Reconstruct** writes a new run beside the selected file or folder. Choose **Custom output** for a different drive or read-only source. Keep datasets with their projects. Each import receives a fresh training directory.
 
 ```text
 flight.mp4
@@ -215,6 +236,10 @@ flight.mp4.lichtfeld/
 ```
 
 This example uses a local model with at most one enhancement. Studio lists the new `.licht` in Projects. Existing search filters may hide it. Studio opens the result only if the same empty project is still available. Otherwise save your work, open an empty project and click **Import dataset**. **Check dataset** stays manual. Only **Start training** launches training. Failed or cancelled runs may retain diagnostics. Keep run folders private. The request file includes local paths.
+
+Studio SLAM writes `studio.log`, `slam.json` and `dataset/` in its run directory. Depending on the source, it may create `clips/`, `panorama.mp4` or `clip.mp4`. Encoding diagnostics go to `encode.log`. In interactive mode, Studio Capture controls the final export.
+
+Read `slam.json` for separate media preparation and SLAM export times. Panoramas include the number of complete groups, first and last frames and largest frame gap. Multiple clips include zero-based indices of missing clips. Tracking percentages require a known frame count and rate with no tracking rate reduction. When Studio reports sky filtering, compare `sky_filter` with the requested `settings.ignore_sky`.
 
 ### Enhancements
 
@@ -241,11 +266,11 @@ Skip the clone if the matching DINOv3 cache already exists. Review the [model no
 
 ## Media tools
 
-Studio SLAM needs `--slam`, `--slam-no-dense` and `--slam-equirectangular`.
+Studio SLAM needs `--slam`, `--slam-no-dense`, `--slam-equirectangular` and `--slam-frame-select`. Disabling sky filtering requires `--slam-no-sky-mask`. Use the tested build linked above for all controls.
 
-Use `ffprobe` for video inspection and panorama checks. For video sampling install FFmpeg. For Studio SLAM panorama sequences install `ffmpeg` with the image sequence reader, scaling and libx264. Override paths with `CAPTURE_BRIDGE_FFPROBE`, `CAPTURE_BRIDGE_FFMPEG` or `CAPTURE_BRIDGE_STUDIO`. Linux detects the running Studio executable.
+Use `ffprobe` for video inspection and panorama checks. For video sampling install FFmpeg. Trimming, resizing, MAX2 and panorama sequences need `ffmpeg` with image sequence, raw video, scaling and libx264 support. Override paths with `CAPTURE_BRIDGE_FFPROBE`, `CAPTURE_BRIDGE_FFMPEG` or `CAPTURE_BRIDGE_STUDIO`. Linux detects the running Studio executable.
 
-MAX2 also requires Vulkan. Check that `ffmpeg -hide_banner -h filter=v360_vulkan` lists `gopromax` and `overlap`. You can place a projection-only build at `~/.local/share/lichtfeld-capture-bridge/ffmpeg` and keep the encoder on PATH. An explicit FFmpeg override must support both stages. If a vendor format fails, export a full stitched 2:1 MP4 from GoPro Player or Insta360 Studio.
+MAX2 also requires Vulkan. Check that `ffmpeg -hide_banner -h filter=v360_vulkan` lists `gopromax` and `overlap`. You can place a projection build with scaling and raw video output at `~/.local/share/lichtfeld-capture-bridge/ffmpeg` and keep the encoder on PATH. An explicit FFmpeg override must support both stages. If a vendor format fails, export a full stitched 2:1 MP4 from GoPro Player or Insta360 Studio.
 
 ## Development
 

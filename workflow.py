@@ -9,8 +9,12 @@ import threading
 import time
 
 from .bridge import VIDEOS
+from .preview import Preview, available_controller
 from .providers import PREFIX, resolve_worker
 from .reconstruction import reconstruct, validate_dataset
+from .slam import SlamOptions
+
+TRAINING_STATES = ("starting", "training", "paused", "finishing")
 
 
 def empty_project(host):
@@ -28,6 +32,7 @@ class Workflow:
         self.cancel = threading.Event()
         self.events = SimpleQueue()
         self.thread = None
+        self.preview = None
         self.state = "idle"
         self.message = "Select a capture or an existing COLMAP folder."
         self.dataset = self.job = self.output = None
@@ -37,15 +42,21 @@ class Workflow:
         self.history = deque(maxlen=6)
         self.started = self.finished = None
         self.views = ""
+        self.iteration = self.iterations = self.splats = self.train_seconds = 0
 
     @property
     def busy(self):
-        return self.state in ("working", "loading", "saving", "listing", "starting", "training")
+        return self.state in ("working", "opening", "loading", "saving", "listing") or self.state in TRAINING_STATES
 
     def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint="",
-                acknowledged=False, avoid_seams=False, start=0, enhancement="none"):
+                acknowledged=False, avoid_seams=False, start=0, enhancement="none",
+                slam=None, preview=False, review=False):
         if self.busy or host.is_training_active():
             raise RuntimeError("Finish the current operation first.")
+        if preview:
+            require_empty_project(host)
+            # Check before a long projection, and again at handoff.
+            available_controller()
         worker = resolve_worker(host, engine) if mode != "dataset" and engine.startswith(PREFIX) else None
         self.cancel.clear()
         self.dataset = self.job = self.output = self.generation = None
@@ -54,6 +65,7 @@ class Workflow:
         self.auto_generation = host.get_scene_generation() if self.source_name and empty_project(host) else None
         self.history.clear()
         self.views = ""
+        self.iteration = self.iterations = self.splats = self.train_seconds = 0
         self.started, self.finished = time.monotonic(), None
         self.state, self.message = "working", "Starting"
 
@@ -64,8 +76,11 @@ class Workflow:
                 result = reconstruct(mode, source, workspace, engine, fps, limit,
                                      self.cancel, status, provider=worker, checkpoint=checkpoint,
                                      acknowledged=acknowledged, avoid_seams=avoid_seams, start=start,
-                                     enhancement=enhancement)
-                self.events.put(("prepared", result))
+                                     enhancement=enhancement, slam=slam, preview=preview)
+                if preview:
+                    self.events.put(("preview", (result, slam or SlamOptions(), review)))
+                else:
+                    self.events.put(("prepared", result))
             except Exception as exc:
                 self.events.put(("failed", str(exc)))
 
@@ -81,6 +96,7 @@ class Workflow:
         if not path.is_file() or path.suffix.lower() not in VIDEOS:
             raise ValueError("Choose a regular video file for Studio Capture.")
         from lfs_plugins.capture import open_capture
+        available_controller()
         if not open_capture(str(path), auto_start=True):
             raise RuntimeError("Studio Capture could not open the recording.")
         self.state, self.dataset = "idle", None
@@ -192,7 +208,15 @@ class Workflow:
                 self.message = text
                 continue
             self.finished = time.monotonic()
-            if event == "prepared" and not self.cancel.is_set():
+            if event == "preview" and not self.cancel.is_set():
+                (capture, self.job), options, review = data
+                try:
+                    self.check_preview(host)
+                    self.preview = Preview(capture, self.job, options, review)
+                    self.state, self.message = "opening", "Opening capture"
+                except (AttributeError, ImportError, OSError, ValueError, RuntimeError) as exc:
+                    self.state, self.message = "idle", str(exc)
+            elif event == "prepared" and not self.cancel.is_set():
                 self.dataset, self.job = data
                 self.state, self.message = "prepared", "COLMAP dataset prepared. Import into an empty project."
                 if self.auto_generation is not None and self.auto_generation == host.get_scene_generation():
@@ -202,7 +226,16 @@ class Workflow:
                         self.message = str(exc)
             else:
                 self.state, self.message = "idle", "Cancelled" if self.cancel.is_set() else data
-        if self.state == "loading":
+        if self.state == "opening":
+            try:
+                self.check_preview(host)
+                if not self.preview.advance():
+                    return
+                self.state, self.message = "idle", "Follow tracking and export in Studio Capture."
+            except (AttributeError, OSError, ValueError, RuntimeError) as exc:
+                self.state, self.message = "idle", str(exc)
+            self.preview = None
+        elif self.state == "loading":
             self.generation = host.get_scene_generation()
             if host.trainer_state().lower() == "ready" and self.matches(host):
                 self.save_preview(host)
@@ -228,17 +261,38 @@ class Workflow:
                 self.state, self.message = "prepared", "The scene or output changed. Import again to train."
         elif self.state == "ready" and not self.matches(host):
             self.state, self.message = "prepared", "The scene or output changed. Import again to train."
-        elif self.state in ("starting", "training"):
-            stats = host.training_get_state()
-            if host.is_training_active():
-                self.state = "training"
-                self.message = f"Iteration {stats['iteration']} / {stats['max_iterations']}. Use Studio to pause or stop."
-            elif host.trainer_state().lower() == "ready" and time.monotonic() - self.since > 8:
-                self.state, self.message = "ready", "Training has not started. Check Studio for prompts."
-            elif (self.state == "training" or host.trainer_state().lower() in ("finished", "error", "stopped")
-                  or time.monotonic() - self.since > 8):
-                self.state = "done"
-                self.message = f"Studio trainer {host.trainer_state()} at iteration {stats['iteration']}."
+        elif self.state in TRAINING_STATES:
+            self.tick_training(host)
+
+    def tick_training(self, host):
+        stats = host.training_get_state()
+        self.iteration, self.iterations = stats["iteration"], stats.get("max_iterations", 0)
+        self.splats = stats.get("num_gaussians", 0)
+        trainer = host.trainer_state().lower()
+        # A normal save also goes through Stopping, when is_training_active() is already false.
+        if trainer == "stopping" or host.trainer_saving_model():
+            self.state, self.message = "finishing", "Waiting for Studio to finish."
+        elif trainer == "paused":
+            self.state, self.message = "paused", "Paused. Resume or stop in Studio."
+        elif trainer in ("running", "starting"):
+            self.state, self.message = "training", "Use Studio to pause or stop."
+        elif self.state == "starting" and trainer in ("idle", "ready") and time.monotonic() - self.since <= 8:
+            return
+        elif trainer == "ready":
+            self.state, self.message = "ready", "Training has not started. Check Studio for prompts."
+        else:
+            reason = host.finish_reason() if trainer == "finished" else trainer
+            self.state = "done"
+            self.train_seconds = time.monotonic() - self.since
+            self.message = {"completed": "Training complete", "stopped": "Training stopped",
+                            "error": "Training failed"}.get(reason, "Training ended")
+
+    def check_preview(self, host):
+        if self.cancel.is_set():
+            raise RuntimeError("Cancelled")
+        if self.auto_generation != host.get_scene_generation() or host.is_training_active():
+            raise RuntimeError("The scene changed. Preview stopped.")
+        require_empty_project(host)
 
     def close(self):
         self.cancel.set()

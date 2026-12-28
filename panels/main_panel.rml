@@ -1,0 +1,67 @@
+<rml>
+<head>
+    <link type="text/rcss" href="main_panel.rcss"/>
+</head>
+<body id="body" class="docked-panel cb-panel" data-model="capture_bridge_progress">
+    <div id="content-wrap">
+        <div id="content">
+            <div class="cb-steps">
+                <div class="cb-step" data-class-active="stage == 1" data-class-complete="stage != 1">
+                    <span class="cb-num">1</span><span>{{source_label}}</span>
+                </div>
+                <div class="cb-line"></div>
+                <div class="cb-step" data-class-active="stage == 2" data-class-complete="stage == 3">
+                    <span class="cb-num">2</span><span>{{recon_label}}</span>
+                </div>
+                <div class="cb-line"></div>
+                <div class="cb-step" data-class-active="stage == 3">
+                    <span class="cb-num">3</span><span>{{train_label}}</span>
+                </div>
+            </div>
+            <div class="cb-summary" data-class-ready="ready" data-class-alert="alert" role="status">
+                <div class="cb-lead">
+                    <span class="cb-title">{{title}}</span>
+                    <span class="cb-badge" data-if="badge != ''">{{badge}}</span>
+                </div>
+                <span class="cb-caption" data-if="caption != ''">{{caption}}</span>
+                <progress class="cb-progress" max="100" data-if="progress_pct != -1" data-attr-value="progress_pct"/>
+                <div class="cb-stats" data-if="key1 != ''">
+                    <div class="cb-stat"><span class="cb-key">{{key1}}</span><span class="cb-value">{{value1}}</span></div>
+                    <div class="cb-stat" data-if="key2 != ''"><span class="cb-key">{{key2}}</span><span class="cb-value">{{value2}}</span></div>
+                    <div class="cb-stat" data-if="key3 != ''"><span class="cb-key">{{key3}}</span><span class="cb-value">{{value3}}</span></div>
+                </div>
+            </div>
+            <div id="im-root"></div>
+            <div class="cb-history" data-if="events.size > 0">
+                <span class="cb-history-heading">{{activity_label}}</span>
+                <div class="cb-event" data-for="item : events">
+                    <span class="cb-time">{{item.stamp}}</span>
+                    <div class="cb-record">
+                        <span>{{item.label}}</span>
+                        <span class="cb-detail" data-if="item.detail != ''">{{item.detail}}</span>
+                    </div>
+                </div>
+            </div>
+            <div id="im-tooltip" class="im-tooltip"></div>
+            <div id="im-popup-backdrop" class="im-popup-backdrop"></div>
+            <div id="im-popup-dialog" class="im-popup-dialog"></div>
+        </div>
+    </div>
+    <div class="cb-actions" data-if="show_actions">
+        <div class="cb-reason" data-if="reason != ''">{{reason}}</div>
+        <button class="btn btn--primary btn--full" data-event-click="submit('build')"
+                data-attrif-disabled="!can_build">{{submit_label}}</button>
+        <div class="cb-interactive" data-if="show_preview">
+            <span class="cb-key">{{interactive_label}}</span>
+            <div class="cb-pair">
+                <button class="btn btn--secondary" data-event-click="submit('preview')"
+                        data-attrif-disabled="!can_open" data-attr-title="preview_hint">{{preview_label}}</button>
+                <button class="btn btn--secondary" data-event-click="submit('review')"
+                        data-attrif-disabled="!can_open" data-attr-title="review_hint">{{review_label}}</button>
+            </div>
+        </div>
+        <button class="btn btn--secondary btn--full" data-if="show_track"
+                data-event-click="submit('track')" data-attrif-disabled="!can_open">{{track_label}}</button>
+    </div>
+</body>
+</rml>

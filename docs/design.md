@@ -4,16 +4,22 @@ English · [繁體中文](design.zh-TW.md) · [Setup](setup.md)
 
 ## Studio architecture
 
-The reference is LichtFeld Studio `2de8f4f49`. The plugin runs inside Studio without patching the host.
+The reference is LichtFeld Studio `1080732c8`. The plugin runs inside Studio without patching the host.
 
 | Responsibility | Capture Bridge | Studio reference |
 | --- | --- | --- |
-| Lifecycle and UI | `__init__.py` registers `panels/main_panel.py` on load and removes it on unload. | [Plugin template](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/templates.py) |
-| Model discovery | `models.py` launches our local process. `providers.py` discovers loaded custom plugins. | [Capabilities](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capabilities.py) |
-| Capture | `bridge.py` inspects media. `reconstruction.py` prepares a new dataset off the UI thread. The playback button delegates tracking to Studio. | [Capture controller](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/controller.py) |
-| Import | `workflow.py` consumes queued results, requests a new output directory and calls `load_file` with `min_track_length=0` to retain untracked seeds. | [Capture handoff](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/capture/handoff.py) |
-| Project | Load into the same empty project. Check paths before calling `project_save_as` and register just the new `.licht`. | [Studio Projects](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
-| Training | Verify the saved project UUID and path (scene generation for unsaved imports), dataset and output paths, trainer readiness, settings and overwrite conflicts. Studio handles pause, stop and saving. | [Training panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/python/lfs_plugins/training_panel.py) |
+| Lifecycle and UI | The [panel](../panels/main_panel.py) combines native controls with an [RML progress card](../panels/main_panel.rml). Studio manages registration and unloading. | [Plugin template](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/templates.py) |
+| Model discovery | `models.py` launches our local process. `providers.py` discovers loaded custom plugins. | [Capabilities](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capabilities.py) |
+| Capture | [Media preparation](../capture_media.py) and [SLAM export](../slam.py) run off the UI thread. [Interactive preview](../preview.py) hands off to Capture on the UI thread. | [Capture controller](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/controller.py) |
+| Import | `workflow.py` consumes queued results, requests a new output directory and calls `load_file` with `min_track_length=0` to retain untracked seeds. | [Capture handoff](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) |
+| Project | Load into the same empty project. Check paths before calling `project_save_as` and register just the new `.licht`. | [Studio Projects](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/asset_manager_panel.py#L3541-L3557) |
+| Training | Verify the saved project UUID and path (scene generation for unsaved imports), dataset and output paths, trainer readiness, settings and overwrite conflicts. Studio handles pause, stop and saving. | [Training panel](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/training_panel.py) |
+
+The panel follows [Studio’s UI design language](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/docs/docs/development/ui-design-language.md) and [hybrid panel example](https://github.com/MrNeRF/LichtFeld-Studio/tree/1080732c83ed9340e41ace52ed75515011e94c49/docs/plugins/examples/03_hybrid_plugin). The progress bar follows the current stage using [Studio’s CLI progress](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/app/include/app/slam_cli_progress.hpp) and FFmpeg encoding records. Encoding speed excludes decoder startup. SLAM speed uses rounded terminal counts. Model step numbers mark milestones.
+
+Canceling Studio’s [native file or folder picker](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs/py_ui.cpp#L3487-L3510) keeps the current path. At the end of training, the panel waits for the model to finish saving and reads the [trainer’s finish reason](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs/module.cpp#L1167-L1188) to distinguish completion, a user stop and failure.
+
+The bridge passes [SLAM options](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/core/argument_parser.cpp#L837-L854) to Studio. Studio owns [frame selection](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/colmap_export.cpp#L3409-L3424) and [parallel tracking of regular video clips](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/include/slam/session.hpp#L86-L96). The bridge checks image references in `images.bin`, clip coverage and complete six-face panorama groups, then saves `slam.json`.
 
 ## Local inference
 
@@ -102,7 +108,47 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 ## Capture constraints
 
-MAX2 inspection requires two 5888 × 1920 full-range 8-bit GoPro H.265 streams with matching packet timestamps. Projection uses actual stream indices and 64 pixels of overlap. Local models use 4096 × 2048 JPEG panoramas directly and record frame indices, PTS and time base in `sample/capture.json`. Studio SLAM uses a 2048 × 1024 H.264 intermediate. Custom providers receive the panorama folder. Check seams manually. For INSV, [host calibration](https://github.com/MrNeRF/LichtFeld-Studio/blob/2de8f4f49/src/slam/recording_calibration.cpp#L359-L416) depends on lens metadata and stream layout.
+MAX2 inspection requires two 5888 × 1920 full-range 8-bit GoPro H.265 streams with matching packet timestamps. Projection uses actual stream indices and 64 pixels of overlap. Local models use 4096 × 2048 JPEG panoramas directly and record frame indices, PTS and time base in `sample/capture.json`. Studio SLAM streams raw projected frames into one H.264 encode. It converts full range to video levels and downsamples the 4K projection for the 2K preset. Custom providers receive the panorama folder. Check seams manually. For INSV, [host calibration](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/recording_calibration.cpp#L364-L418) depends on lens metadata and stream layout.
+
+## Studio SLAM benchmark
+
+**One private GoPro MAX2 recording** · 173.7 s · two 5888 × 1920 streams at 29.97 fps · 1,737 panoramas at 10 fps. The bridge used video only. No external poses or points were supplied.
+
+**Hardware and software** · RTX 5070 12 GB · Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04.4 · [Studio 1080732c8](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) · [FFmpeg](../THIRD_PARTY_NOTICES.md#media-tools-and-data) 9.1.git for Vulkan projection and 6.1.1 for H.264 (veryfast, CRF 15).
+
+### Full recording at 2K
+
+We raised the [0.2.1 sampler](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/4542b982285d20f53c153d98d01a2aec3fb378b8/bridge.py#L168-L200) limit to 1,800 outside its panel to cover the same recording. Both paths used the same Studio settings for this comparison. SLAM tracked the 2K video at up to 30 fps without dense depth. Export used 80% of median sharpness and 70% maximum overlap. Each selected panorama yielded six views.
+
+Three runs per path, alternating the order. Times and storage are medians. View counts show the range. Direct encoding cut time to a validated dataset by **23.5%** and intermediate storage by **78.5%**. Storage counts JPEG and MP4 intermediates only.
+
+| Path | Media | SLAM and export | Total incl. checks | Intermediates | Exported views |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| JPEG → MP4 | 58.93 s | 29.14 s | 88.09 s | 1,625 MB | 1,470–1,476 |
+| Direct to MP4 | 39.46 s | 27.94 s | 67.42 s | 349 MB | 1,512–1,518 |
+
+In a separate quality run, 0.3.0 tracked 1,733 frames, exported 253 panoramas (1,518 views) and reported 1.10 px RMSE. The two pipelines shared 19 held-out timestamps. The 114 matching views scored as follows.
+
+| 2K input | Train / test views | Dataset | 3DGS | PSNR | SSIM | LPIPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4K JPEGs → 2K video | 1,440 / 120 | 89.26 s | 67.09 s | 22.882 dB | 0.837 | 0.270 |
+| Direct 2K video | 1,380 / 138 | 66.37 s | 66.61 s | 22.887 dB | 0.838 | 0.267 |
+
+### 2K or 4K
+
+A second split compared the same 138 views from 23 timestamps. We scored each render against both inputs at 512 × 512 using [Studio’s saved evaluation images](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/training/metrics/metrics.cpp#L2655-L2710). We averaged 2 × 2 blocks for 1024 px faces. **2K** was faster and scored highest on this recording. The 4K map contained more points (94,281 vs 55,196).
+
+| Input · training face | Train / test views | Dataset | 3DGS | PSNR vs 2K | PSNR vs 4K |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2K · 512 px | 1,380 / 138 | 67.71 s | 65.21 s | 23.41 dB | 23.25 dB |
+| 4K · 512 px | 1,296 / 162 | 112.34 s | 73.87 s | 23.11 dB | 22.98 dB |
+| 4K · 1024 px | 1,296 / 162 | 112.34 s | 127.51 s | 23.19 dB | 23.06 dB |
+
+**Method and limits** · Each 3DGS run used MRNF, a linear schedule, 15,000 iterations, seed 42, a 1.4M cap and calibration correction off. Times include evaluation and saving. Temporary copies used reordered filenames so all six faces of each test timestamp stayed out of training. We averaged per-view scores over shared timestamps only. SLAM estimated geometry from the full recording. Training sets and encoded pixels differed. Each model ran once, so the small PSNR difference in the first comparison is inconclusive. These tests measure view reproduction without surveyed ground truth.
+
+**Additional checks** · On a 12 s stitched excerpt, automatic selection exported 114 views, all keyframes gave 138, an eight-keyframe request gave 48 and 1 fps gave 72. Two overlapping regular clips from a real recording contributed 36 views in 2.63 s. For 180 derived 4K panoramas, four parallel header checks cut median inspection time from 5.61 s to 1.50 s over three runs per setting. These times exclude training.
+
+The Linux panel was checked in nine Studio themes and a 1366 × 780 window. With two unrelated clips, Studio exported views from only one clip and the panel showed **Partial reconstruction**. Training checks covered a 2,500-step run with pause and resume, plus a separate early stop.
 
 ## Verification
 
@@ -115,7 +161,7 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 | Phone photos, single perspective sequence | 24 LoopMap and 12 Omega views, each trained for 500 headless steps. |
 | Native Studio SLAM and custom providers | Earlier checks covered phone photos, derived videos, stitched panoramas, MAX2 and a synthetic wall provider. |
 
-The tests establish handoff and training, with no survey ground truth. Long 360° recordings may require separate jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+The tests establish handoff and training, with no survey ground truth. For longer 360° runs, use Studio SLAM or split local model input into smaller jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
 
 ## Corridor
 
