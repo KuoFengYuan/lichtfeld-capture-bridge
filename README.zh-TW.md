@@ -6,7 +6,7 @@
 
 ## 介面操作
 
-從[原始碼安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)，在 Studio 開啟空白專案並切到 **Capture Bridge**。面板會依序顯示 **來源 → 重建 → 訓練**。
+先[安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)，在 Studio 開啟空白專案並切到 **Capture Bridge**。面板會依序顯示 **來源 → 重建 → 訓練**。
 
 <table>
   <tr>
