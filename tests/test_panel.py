@@ -101,7 +101,7 @@ class PanelTests(unittest.TestCase):
         view = self.plugin.CapturePanel()
         view.mode, view.source = 3, "/captures/file.360"
         view.confirmed["loopmap"] = view.avoid_seams = True
-        ui, flow = Mock(), Mock()
+        ui, flow = Mock(), Mock(cache_hits=0)
         flow.busy, flow.state, flow.job = False, "prepared", None
         ui.combo.side_effect = lambda label, index, items: (True, index)
         ui.input_text.side_effect = lambda label, value: (True, value)
@@ -625,6 +625,61 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(view._header["key1"], "Input views")
         self.assertEqual([view._header["value"+str(i)] for i in (1, 2, 3)], ["96", "00:10", "384 px"])
 
+    def test_result_counts_cache_hits_even_when_one_tick_drains_the_whole_log(self):
+        view, flow = self.plugin.CapturePanel(), self.plugin.Workflow()
+        flow.started, flow.state = 0, "working"
+        for i in range(60):
+            flow.events.put(("progress", (i, "Reusing batch · 96 views")))
+        for i in range(7):
+            flow.events.put(("progress", (60 + i, f"Final step {i}")))
+        flow.tick(self.lf)
+        self.assertFalse(any(title == "Reusing batch" for _, title, _ in flow.history))
+        for state, lang, message in (("ready", "en", "Cache hits · 60"), ("done", "zh-TW", "快取命中 · 60")):
+            flow.state = state
+            ui = self.form()
+            view.result(ui, flow, self.plugin.panels.localization.translator(lang))
+            ui.text_wrapped.assert_any_call(message)
+
+    def test_ready_caption_preserves_the_actual_enhancement_result(self):
+        view = self.plugin.CapturePanel()
+        for event, localized in (("Poses refined", "已精修姿態"),
+                                 ("RoMa extra points · 5,151", "RoMa 新增點數 · 5,151"),
+                                 ("RoMa extra points · 0", "RoMa 新增點數 · 0")):
+            flow = self.plugin.Workflow()
+            flow.started, flow.state = 10, "working"
+            flow.events.put(("progress", (11, event)))
+            flow.events.put(("progress", (12, "Validating COLMAP dataset")))
+            flow.tick(self.lf)
+            flow.finished, flow.state = 13, "ready"
+            view.update_summary(flow, str)
+            self.assertEqual(view._header["caption"], event)
+            view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+            self.assertEqual(view._header["caption"], localized)
+
+    def test_finished_summary_shows_wall_times_and_worker_device_in_both_languages(self):
+        flow, view = self.plugin.Workflow(), self.plugin.CapturePanel()
+        flow.started, flow.state = 0, "working"
+        flow.events.put(("progress", (1, "GPU · Example GPU · 10.1 / 11.5 GiB free")))
+        for i in range(7):
+            flow.events.put(("progress", (2 + i, f"Step {i}")))
+        flow.tick(self.lf)
+        flow.finished, flow.import_seconds, flow.train_seconds = 232, 1.5, 35
+        flow.iteration = flow.iterations = 15000
+        flow.splats = 396770
+        flow.state, flow.message = "done", "Training complete"
+        for lang, labels, timing, device in (
+            ("en", ["Total", "Train", "Splats"], "Preparation 03:52 · Import 1.5 s", "Worker GPU"),
+            ("zh-TW", ["總計", "訓練", "高斯點數"], "資料準備 03:52 · 匯入 1.5 秒", "重建端 GPU"),
+        ):
+            tr = self.plugin.panels.localization.translator(lang)
+            view.update_summary(flow, tr)
+            self.assertEqual([view._header[f"key{i}"] for i in (1, 2, 3)], labels)
+            self.assertEqual([view._header[f"value{i}"] for i in (1, 2, 3)], ["04:28", "00:35", "396,770"])
+            ui = self.form()
+            view.result(ui, flow, tr)
+            self.assertEqual([c.args[0] for c in ui.text_wrapped.call_args_list],
+                             [timing, device + " · Example GPU"])
+
     def test_training_state_reports_real_iterations_and_errors(self):
         flow = self.plugin.Workflow()
         view = self.plugin.CapturePanel()
@@ -651,6 +706,10 @@ class PanelTests(unittest.TestCase):
         flow.tick(self.lf)
         view.update_summary(flow, str)
         self.assertEqual(view._header["title"], "Training failed")
+        self.assertNotIn("Total", view._header.values())
+        ui = self.form()
+        view.result(ui, flow, str)
+        ui.text_wrapped.assert_not_called()
         self.assertTrue(view._header["alert"])
         self.assertFalse(view._header["ready"])
 
@@ -768,6 +827,32 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(view._header["title"], "可以開始訓練")
         view.result(ui, flow, tr)
         flow.train.assert_called_once_with(self.lf)
+
+    def test_batch_position_stays_visible_during_load_inference_and_reuse(self):
+        view, flow = self.plugin.CapturePanel(), self.plugin.Workflow()
+        flow.started, flow.state = 0, "working"
+
+        def report(*events):
+            for event in events:
+                flow.events.put(("progress", (10, event)))
+            flow.tick(self.lf)
+            view.update_summary(flow, str)
+            card = view._header
+            self.assertEqual(card["title"], events[-1].partition(" · ")[0])
+            metrics = {card[f"key{i}"]: card[f"value{i}"] for i in (1, 2, 3)}
+            return metrics.get("Overall batch")
+
+        self.assertEqual(report("Processing section · 1 / 6 · 576 views", "LoopMap batch · 1 / 10 · 96 views",
+                                "Loading model on GPU"), "1 / 60")
+        self.assertEqual(report("LoopMap refinement · 4 passes"), "1 / 60")
+        self.assertIsNone(report("Exporting COLMAP dataset"))
+
+        flow = self.plugin.Workflow()
+        flow.started, flow.state, view.engine = 0, "working", "omega"
+        self.assertEqual(report("VGGT-Omega batch · 1 / 6 · 24 views", "Reusing batch · 24 views"), "1 / 6")
+        self.assertEqual(report("VGGT-Omega batch · 2 / 6 · 24 views", "Loading model on GPU"), "2 / 6")
+        self.assertEqual(report("VGGT-Omega inference"), "2 / 6")
+        self.assertIsNone(report("Aligning batches · 6 / 6"))
 
     def test_aggregate_batches_survive_cache_hits_and_reset_on_replanning(self):
         view, flow = self.plugin.CapturePanel(), self.plugin.Workflow()

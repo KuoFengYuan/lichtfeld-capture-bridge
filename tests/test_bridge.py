@@ -326,6 +326,25 @@ class Inputs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symbolic link"):
             jobs.reconstruct("video", str(source), "", "studio", 1, 2, threading.Event(), Mock())
 
+    def test_single_lens_refinement_is_reported_only_after_validation(self):
+        source = self.root / "capture"
+        source.mkdir()
+        valid = model(self.root / "refined/dataset")
+        for mode, engine in (("photos", "loopmap"), ("video", "omega")):
+            with (self.subTest(mode=mode), patch.object(bridge, "inspect", return_value={"route": mode}),
+                  patch.object(jobs, "export_dataset", return_value=valid) as export):
+                events = []
+                args = (mode, str(source), str(self.root), engine, 2, 3, threading.Event(), events.append)
+                jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                self.assertEqual(events[-2:], ["Validating COLMAP dataset", "Poses refined"])
+                events.clear()
+                jobs.reconstruct(*args, acknowledged=True)
+                self.assertNotIn("Poses refined", events)
+                export.return_value = source
+                with self.assertRaisesRegex(ValueError, "No training images"):
+                    jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                self.assertNotIn("Poses refined", events)
+
     def test_enhancement_selects_the_completed_dataset(self):
         for i, (method, result) in enumerate([("none", "dataset"), ("refine", "refined/dataset"),
                                               ("roma", "supplemented"), ("roma", "dataset")]):
@@ -544,6 +563,44 @@ class Training(unittest.TestCase):
         self.flow.tick(self.host)
         self.assertEqual(self.flow.state, "ready")
 
+    def test_timing_excludes_review_and_counts_only_the_successful_import(self):
+        flow, host = self.flow, self.host
+        flow.started, flow.finished = 5, 15
+        with patch.object(workflow.time, "monotonic", return_value=40) as now:
+            flow.load(host)
+            host.trainer_state.return_value = "error"
+            now.return_value = 44
+            flow.tick(host)
+            self.assertEqual(flow.state, "prepared")
+            self.assertIsNone(flow.import_seconds)
+            now.return_value = 60
+            host.trainer_state.return_value = "ready"
+            host.load_file.side_effect = lambda *args, **kwargs: setattr(now, "return_value", 62.5)
+            self.ready()
+            self.assertEqual(flow.import_seconds, 2.5)
+            now.return_value = 130
+            flow.tick(host)
+            self.assertEqual(flow.import_seconds, 2.5)
+            self.assertIsNone(flow.total_seconds)
+            flow.train(host)
+            host.training_get_state.return_value = dict(iteration=12)
+            host.trainer_state.return_value = "finished"
+            host.trainer_saving_model.return_value = True
+            now.return_value = 150
+            flow.tick(host)
+            self.assertIsNone(flow.total_seconds)
+            host.trainer_saving_model.return_value = False
+            now.return_value = 156
+            flow.tick(host)
+            self.assertEqual(flow.train_seconds, 26)
+            self.assertEqual(flow.total_seconds, 38.5)
+        host.load_file.reset_mock(side_effect=True)
+        flow.cache_hits = 9
+        self.complete()
+        self.assertEqual(flow.cache_hits, 0)
+        self.assertIsNone(flow.import_seconds)
+        self.assertIsNone(flow.total_seconds)
+
     def test_dirty_project_is_preserved(self):
         self.host.project_is_dirty.return_value = True
         with self.assertRaises(RuntimeError):
@@ -557,7 +614,8 @@ class Training(unittest.TestCase):
             self.flow.thread.join(5)
         self.host.load_file.assert_not_called()
 
-    def test_empty_scene_opens_and_saves_exactly_once_without_training(self):
+    @patch.object(workflow.time, "monotonic", return_value=10)
+    def test_empty_scene_opens_and_saves_exactly_once_without_training(self, now):
         self.complete()
         self.flow.tick(self.host)
         self.host.load_file.assert_called_once()
@@ -579,11 +637,15 @@ class Training(unittest.TestCase):
         panel.catalog_entry_for_path.side_effect = [None, None, {"path": str(project)}]
         panel.native_file_drop.side_effect = [False, True]
         self.host.ui.is_panel_enabled.return_value = False
+        now.return_value = 12
         self.flow.tick(self.host)
         self.assertEqual(self.flow.state, "listing")
+        self.assertIsNone(self.flow.import_seconds)
+        now.return_value = 14.5
         self.host.ui.set_panel_enabled.assert_called_once_with("lfs.asset_manager", True)
         self.flow.tick(self.host)
         panel.native_file_drop.assert_called_with(str(project))
+        self.assertEqual(self.flow.import_seconds, 4.5)
         self.assertEqual(self.flow.state, "ready")
         self.host.start_training.assert_not_called()
         self.host.load_file.assert_called_once()

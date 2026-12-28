@@ -13,7 +13,7 @@ from ..reconstruction import adjacent_workspace
 from ..slam import SlamOptions
 from .estimate import CaptureEstimate, Sampling
 from .localization import translator
-from .summary import activity, empty_summary, summary
+from .summary import activity, clock, empty_summary, summary
 
 
 SOURCES = MODES + ("dataset", "videos")
@@ -162,8 +162,16 @@ class CapturePanel(lf.ui.Panel):
             lf.ui.request_redraw(self.update_interval_ms / 1000)
 
     def result(self, ui, flow, tr):
-        if flow.state != "done":
+        if flow.state == "done":
+            if flow.total_seconds is not None:
+                imported = tr("Import {n} s").format(n=f"{flow.import_seconds:.1f}")
+                ui.text_wrapped(f"{tr('Preparation')} {clock(flow.preparation_seconds)} · {imported}")
+            if gpu := flow.reconstruction_summary.get("GPU"):
+                ui.text_wrapped(tr("Worker GPU") + " · " + gpu)
+        else:
             ui.text_wrapped(tr(flow.message))
+        if flow.cache_hits:
+            ui.text_wrapped(f"{tr('Cache hits')} · {flow.cache_hits:,}")
         if flow.state == "prepared" and ui.button_styled(tr("Import dataset"), "primary", (-1, 0)):
             flow.load(lf)
             return False

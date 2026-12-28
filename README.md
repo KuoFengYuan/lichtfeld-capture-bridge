@@ -24,7 +24,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 1. **Source and engine.** Choose an input below. For [LoopMap or VGGT-Omega](docs/setup.md#local-models), read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and confirm **Research use**.
 2. **Range and enhancement.** Start with all photos or the full video. With either local model, choose **Enhancement → Pose refinement** for any of the four inputs. [prior-pose-refine](docs/setup.md#pose-refinement) uses the images and predicted path directly.
 3. **Reconstruct.** Studio loads the result in the same empty project. If you switch projects, open an empty project and click **Import dataset**.
-4. **Inspect and train.** Check camera coverage and points. For OPENCV cameras, click **Enable Undistort** if prompted. Click **Start training** when ready.
+4. **Inspect and train.** Check camera coverage and points. For OPENCV cameras, click **Enable Undistort** if prompted. Click **Start training** when ready. The result shows preparation, import, training and total time. [Compare all four inputs](docs/design.md#capture-bridge-040)
 
 | Source | Input | Sampling with local models |
 | --- | --- | --- |
