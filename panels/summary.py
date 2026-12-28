@@ -26,6 +26,10 @@ def _detail(part, tr):
         return tr("{n} map points").format(n=part[:-4])
     if part.endswith(" groups"):
         return tr("{n} groups").format(n=part[:-7])
+    if part.endswith(" frames"):
+        return tr("{n} frames").format(n=part[:-7])
+    if part.endswith(" dropped"):
+        return tr("{n} dropped").format(n=part[:-8])
     return tr(part)
 
 

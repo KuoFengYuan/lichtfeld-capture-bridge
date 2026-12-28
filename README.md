@@ -21,7 +21,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
   </tr>
 </table>
 
-1. **Choose a source.** Select overlapping photos in capture order, a video, a panorama sequence or a folder of overlapping regular videos.
+1. **Choose a source.** Select overlapping photos in capture order, a video, a panorama sequence or a folder of overlapping regular videos. For a USB camera or HDMI capture card, choose [Live camera](docs/setup.md#live-camera).
 2. **Choose an engine.** Photos and regular video open with **LoopMap**. For [LoopMap or VGGT-Omega](docs/setup.md#local-models), read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and confirm **Research use**. Leave **Checkpoint** blank for installed weights. [Pose refinement](docs/setup.md#pose-refinement) is optional.
 3. **Reconstruct.** Panoramas open with **Studio SLAM**. Start with **Full video** and **Smart keyframes**. For interactive playback, choose **Live tracking** or **Review masks** in Studio Capture. [SLAM settings and output](docs/setup.md#studio-slam)
 4. **Inspect and train.** The bridge opens the result in the same empty project. Otherwise, open an empty project and click **Import dataset**. Check cameras and points, enable **Undistort** for OPENCV cameras, then click **Start training**.
@@ -35,7 +35,7 @@ These defaults apply to a fresh Capture Bridge panel. Controls change with the s
 
 | Capture and reconstruction | Default | What to choose |
 | --- | --- | --- |
-| **Source** | **Photos** | Choose **Video** for a regular recording. Use **360 photos** or **360 video** for panoramas. Use **Video folder** for multiple regular clips. Choose **COLMAP dataset** to import an existing reconstruction. |
+| **Source** | **Photos** | Choose **Video** for a regular recording. Use **360 photos** or **360 video** for panoramas. Use **Video folder** for multiple regular clips. Choose **COLMAP dataset** to import an existing reconstruction. **Live camera** records first, then reconstructs or opens Studio Capture. |
 | **Folder** or **File** | Empty | Click **Browse**. For photos, select a folder containing at least two overlapping views. The worker reads supported files in that folder in natural filename order, such as 2 before 10. For video, select one file. |
 | **Custom output** | Off | **Output** shows the destination beside your source. Enable this option to set **Workspace** on a different drive. Keep it outside the source folder. Use the same workspace to reuse matching batches. |
 | **Engine** | By source | LoopMap runs four passes per batch. **VGGT-Omega** runs one and estimates depth confidence. **Studio SLAM** uses Studio's tracker. Installed providers may add choices. |
@@ -132,7 +132,7 @@ Capture Bridge runs the official models locally. A full panorama uses six overla
 | [COLMAP 4.x CLI](docs/setup.md#install-colmap) | Alongside prior-pose-refine | Matches features, triangulates 3D points and jointly adjusts cameras and points. Uses CUDA automatically when available, with CPU fallback. |
 | [RoMa v2 seeds](docs/setup.md#enhancements) | Add points while keeping camera poses fixed | PyCOLMAP reads the camera poses. RoMa matches views. Only points that pass geometric checks are added. |
 | COLMAP dataset → Check dataset | Reuse an existing reconstruction | Checks the folder containing `images/` and `sparse/0/`. No COLMAP installation required. |
-| Studio Capture | Review masks or tracking during playback | Updates poses and points from a recording. Live camera input is pending. |
+| Studio Capture | Review masks or tracking during playback | Updates poses and points from a recording. [Live camera](docs/setup.md#live-camera) records a USB camera or HDMI capture card, then hands over the recording when you stop. Not yet tested with a physical camera. |
 | Start training | After importing and inspecting the scene | Starts 3DGS training in LichtFeld Studio. |
 
 [Validation](docs/design.md#verification) covers both official checkpoints, COLMAP import and 3DGS training. Original X5/X6 footage remains untested.

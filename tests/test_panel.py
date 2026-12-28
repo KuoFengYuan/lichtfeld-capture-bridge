@@ -6,6 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from string import Formatter
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -100,7 +101,7 @@ class PanelTests(unittest.TestCase):
         view.mode, view.source = 3, "/captures/file.360"
         view.confirmed["loopmap"] = view.avoid_seams = True
         ui, flow = Mock(), Mock()
-        flow.busy, flow.state = False, "prepared"
+        flow.busy, flow.state, flow.recording = False, "prepared", None
         ui.combo.side_effect = lambda label, index, items: (True, index)
         ui.input_text.side_effect = lambda label, value: (True, value)
         ui.small_button.return_value = False
@@ -153,7 +154,7 @@ class PanelTests(unittest.TestCase):
     def test_default_full_video_and_model_limits_stay_separate(self):
         view = self.plugin.CapturePanel()
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
-        flow = Mock(busy=False, state="idle")
+        flow = Mock(busy=False, state="idle", recording=None)
         view.slam_start, view.slam_end = 8, 22
         ui = self.form()
         view._pending = "build"
@@ -175,7 +176,7 @@ class PanelTests(unittest.TestCase):
 
     def test_unavailable_actions_do_not_launch_a_job(self):
         view = self.plugin.CapturePanel()
-        flow = Mock(busy=False, state="idle")
+        flow = Mock(busy=False, state="idle", recording=None)
         ui = self.form()
         view._pending = "build"
         view.controls(ui, flow, str)
@@ -227,7 +228,7 @@ class PanelTests(unittest.TestCase):
 
     def test_recording_hints_and_panorama_playback(self):
         view = self.plugin.CapturePanel()
-        flow, ui = Mock(busy=False, state="idle"), self.form()
+        flow, ui = Mock(busy=False, state="idle", recording=None), self.form()
         view._pending = "build"
         view.confirmed["loopmap"] = True
         view.mode, view.source = 1, "/recording.360"
@@ -248,7 +249,7 @@ class PanelTests(unittest.TestCase):
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
         view.trim, view.slam_start, view.slam_end = True, 2, 20
         view.slam_width, view.dense = 1, True
-        flow = Mock(busy=False, state="idle")
+        flow = Mock(busy=False, state="idle", recording=None)
         for target, action in enumerate(("build", "review", "preview")):
             view.target = target
             view.target_frames = 18
@@ -354,6 +355,104 @@ class PanelTests(unittest.TestCase):
         self.plugin._advance()
         self.lf.ui.request_redraw.assert_not_called()
 
+    def camera_view(self):
+        camera = self.plugin.camera
+        fast, large = camera.CameraFormat(1920, 1080, "mjpeg", max_fps=30), camera.CameraFormat(3840, 2160, "mjpeg")
+        view = self.plugin.CapturePanel()
+        view.mode, view.engine = 6, "studio"
+        view.live.cameras.scanned = True
+        view.live.cameras.items = (camera.Camera("/dev/video0", "Webcam", (large, fast)),
+                              camera.Camera("/dev/video2", "HDMI card", ()))
+        return view, fast, large
+
+    def test_camera_scan_does_not_block_and_empty_list_cannot_record(self):
+        view, ui = self.plugin.CapturePanel(), self.form()
+        view.mode, view.engine, view.workspace = 6, "studio", "/captures"
+        flow = Mock(busy=False, state="idle", recording=None)
+        view._pending = "build"
+        with patch.object(self.plugin.camera.threading, "Thread") as thread:
+            view.controls(ui, flow, str)
+            view.controls(ui, flow, str)
+        thread.assert_called_once()
+        ui.text_wrapped.assert_any_call("Looking for cameras")
+        self.assertFalse(view._actions["can_build"])
+        view.live.cameras.scanning = False
+        view.controls(ui, flow, str)
+        ui.text_wrapped.assert_any_call("No camera found. Connect one, then refresh the list.")
+        flow.prepare.assert_not_called()
+        self.assertEqual(view.plan(str), "Choose a camera.")
+
+    def test_camera_request_uses_the_chosen_format_and_workspace(self):
+        view, fast, large = self.camera_view()
+        flow, ui = Mock(busy=False, state="idle", recording=None), self.form()
+        view._pending = "preview"
+        view.controls(ui, flow, str)
+        flow.prepare.assert_not_called()
+        self.assertEqual(view._actions["reason"], "Choose a directory for the workspace.")
+        self.assertEqual(view._actions["preview_label"], "Record and track")
+        self.assertFalse(view._actions["show_track"])
+        self.assertEqual(view.plan(str), "1920 × 1080 · 30 fps")
+        ui.slider_int.assert_any_call("Camera FPS", 30, 5, 30)
+        ui.input_int.assert_not_called()  # A new recording has no range to select.
+        view.workspace = "/captures"
+        view.live.format, view.live.fps = large, 60
+        view.controls(ui, flow, str)
+        call = flow.prepare.call_args
+        self.assertEqual(call.args[1:4], ("camera", "Live camera", "/captures"))
+        self.assertTrue(call.kwargs["preview"])
+        request = call.kwargs["recording"]
+        self.assertEqual((request.camera.id, request.format, request.fps), ("/dev/video0", large, 60))
+        view.live.format = fast
+        view.controls(ui, flow, str)
+        self.assertEqual(flow.prepare.call_args.kwargs["recording"].fps, 30)
+        # A card without a signal has no formats, so it cannot start.
+        flow.prepare.reset_mock()
+        ui.combo.side_effect = lambda label, index, items: (False, 1 if label == "Camera" else index)
+        view.controls(ui, flow, str)
+        flow.prepare.assert_not_called()
+        self.assertFalse(view._actions["can_open"])
+
+    def test_stop_finishes_a_recording_and_cancel_stays_separate(self):
+        view, fast, _ = self.camera_view()
+        recording = self.plugin.camera.Recording(view.live.cameras.items[0], fast, 30)
+        recording.active = True
+        flow, ui = self.plugin.Workflow(), self.form()
+        flow.state, flow.recording = "working", recording
+        with tempfile.TemporaryDirectory() as root:
+            recording.preview = Path(root) / "preview.jpg"
+            self.lf.ui.load_image_texture.return_value = (7, 320, 180)
+            recording.preview.write_bytes(b"\xff\xd8 half")
+            view.controls(ui, flow, str)
+            self.lf.ui.load_image_texture.assert_not_called()
+            recording.preview.write_bytes(b"\xff\xd8 whole \xff\xd9")
+            view.controls(ui, flow, str)
+            view.controls(ui, flow, str)
+            self.lf.ui.load_image_texture.assert_called_once()
+            ui.image.assert_called_with(7, (320.0, 180.0))
+            ui.image.side_effect = RuntimeError("No graphics context")
+        ui.button_styled.side_effect = lambda label, *_: label == "Stop recording"
+        view.controls(ui, flow, str)
+        self.assertTrue(recording.stop.is_set())
+        self.assertFalse(flow.cancel.is_set())
+        recording.active = False
+        view.controls(ui, flow, str)
+        self.lf.ui.release_texture.assert_called_once_with(7)
+
+    def test_failed_run_offers_the_saved_recording_as_video(self):
+        view, fast, _ = self.camera_view()
+        flow, ui = self.plugin.Workflow(), self.form()
+        view.controls(ui, flow, str)
+        flow.recording = self.plugin.camera.Recording(view.live.cameras.items[0], fast, 30)
+        flow.message = "The camera stopped early. The recording up to that point is saved."
+        flow.recording.path = Path("/captures/run/camera.mp4")
+        view.controls(ui, flow, str)
+        self.assertIn("stopped early", flow.message)
+        ui.button.side_effect = lambda label: label == "Open recording as Video"
+        view.controls(ui, flow, str)
+        self.assertEqual((view.mode, view.source), (1, str(Path("/captures/run/camera.mp4"))))
+        self.assertIsNone(flow.recording)
+        self.assertTrue(view._actions["can_open"])
+
     def test_live_activity_and_cleanup(self):
         self.plugin.on_load()
         self.addCleanup(self.plugin.on_unload)
@@ -405,7 +504,7 @@ class PanelTests(unittest.TestCase):
     def test_localized_controls_and_placeholders(self):
         tr = self.plugin.panels.localization.translator("zh-TW")
         tree = ast.parse("\n".join((ROOT / "panels" / name).read_text(encoding="utf-8")
-                                   for name in ("main_panel.py", "summary.py")))
+                                   for name in ("main_panel.py", "camera_controls.py", "summary.py")))
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id == "tr" and isinstance(node.args[0], ast.Constant)):

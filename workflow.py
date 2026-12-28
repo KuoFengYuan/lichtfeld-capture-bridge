@@ -9,9 +9,10 @@ import threading
 import time
 
 from .bridge import VIDEOS
+from .camera import record
 from .preview import Preview, available_controller
 from .providers import PREFIX, resolve_worker
-from .reconstruction import reconstruct, validate_dataset
+from .reconstruction import host_command, reconstruct, validate_dataset
 from .slam import SlamOptions
 
 TRAINING_STATES = ("starting", "training", "paused", "finishing")
@@ -33,6 +34,7 @@ class Workflow:
         self.events = SimpleQueue()
         self.thread = None
         self.preview = None
+        self.recording = None
         self.state = "idle"
         self.message = "Select a capture or an existing COLMAP folder."
         self.dataset = self.job = self.output = None
@@ -50,7 +52,7 @@ class Workflow:
 
     def prepare(self, host, mode, source, workspace, engine, fps, limit, *, checkpoint="",
                 acknowledged=False, avoid_seams=False, start=0, enhancement="none",
-                slam=None, preview=False, review=False):
+                slam=None, preview=False, review=False, recording=None):
         if self.busy or host.is_training_active():
             raise RuntimeError("Finish the current operation first.")
         if preview:
@@ -61,6 +63,7 @@ class Workflow:
         self.cancel.clear()
         self.dataset = self.job = self.output = self.generation = None
         self.project = self.saved_uuid = None
+        self.recording = recording
         self.source_name = Path(source).name[:40] if mode != "dataset" else ""
         self.auto_generation = host.get_scene_generation() if self.source_name and empty_project(host) else None
         self.history.clear()
@@ -73,7 +76,13 @@ class Workflow:
             def status(text):
                 self.events.put(("progress", (time.monotonic(), str(text))))
             try:
-                result = reconstruct(mode, source, workspace, engine, fps, limit,
+                inputs = mode, source, workspace
+                if recording is not None:
+                    if engine == "studio" and not preview:
+                        host_command()  # Fail before the user records anything.
+                    # From here on the recording is an ordinary video with its runs beside it.
+                    inputs = "video", str(record(recording, workspace, self.cancel, status)), ""
+                result = reconstruct(*inputs, engine, fps, limit,
                                      self.cancel, status, provider=worker, checkpoint=checkpoint,
                                      acknowledged=acknowledged, avoid_seams=avoid_seams, start=start,
                                      enhancement=enhancement, slam=slam, preview=preview)

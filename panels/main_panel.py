@@ -11,11 +11,12 @@ from ..models import ENGINES, VIEWS, frame_limit, image_edge
 from ..providers import engines
 from ..reconstruction import adjacent_workspace
 from ..slam import SlamOptions
+from .camera_controls import CameraControls
 from .localization import translator
 from .summary import activity, empty_summary, summary
 
 
-SOURCES = MODES + ("dataset", "videos")
+SOURCES = MODES + ("dataset", "videos", "camera")
 EXPORT_RATES = (0.1, 0.2, 0.5, 1, 2, 3, 4, 5, 10, 20, 30)
 
 # Progress is measured by milestones. GPU runtimes do not expose a reliable ETA.
@@ -61,6 +62,7 @@ class CapturePanel(lf.ui.Panel):
         self.select_frames, self.sharpness, self.overlap = True, 80, 70
         self.ignore_sky, self.dense = True, False
         self.target, self.target_frames, self.rate_index = 0, 250, EXPORT_RATES.index(2)
+        self.live = CameraControls()
 
     def on_bind_model(self, ctx):
         model = ctx.create_data_model("capture_bridge_progress")
@@ -84,6 +86,7 @@ class CapturePanel(lf.ui.Panel):
 
     def on_unmount(self, doc):
         lf.ui.remove_tick_callback(self._callback)
+        self.live.release_frame()
         self._handle = self._scroll = self._pending = None
         doc.remove_data_model("capture_bridge_progress")
 
@@ -92,11 +95,12 @@ class CapturePanel(lf.ui.Panel):
 
         if flow is None or not self._handle:
             return
-        if (flow.busy and time.monotonic() >= self._next_refresh) or (self._was_busy and not flow.busy):
+        busy = flow.busy or self.live.scanning
+        if (busy and time.monotonic() >= self._next_refresh) or (self._was_busy and not busy):
             self._next_refresh = time.monotonic() + self.update_interval_ms / 1000
             self._handle.request_update()
             lf.ui.request_redraw()
-        self._was_busy = flow.busy
+        self._was_busy = busy
 
     def submit(self, handle, event, args):
         # Consume a click on the next draw, after Studio has committed edited fields.
@@ -115,7 +119,8 @@ class CapturePanel(lf.ui.Panel):
         tr = translator(language)
         # Studio retains widgets by row. Rebuild the rows when their meaning changes.
         layout_id = (language, self.mode, self.engine, Path(self.source).suffix.lower(),
-                     self.avoid_seams, self.enhancement, self.select_frames, self.trim, flow.state)
+                     self.avoid_seams, self.enhancement, self.select_frames, self.trim, flow.state,
+                     self.live.layout(flow.recording))
         ui.push_id(str(layout_id))
         self._actions = {}
         try:
@@ -160,6 +165,8 @@ class CapturePanel(lf.ui.Panel):
         mode = SOURCES[self.mode]
         if mode == "dataset":
             return tr("Open an existing COLMAP folder.")
+        if mode == "camera":
+            return self.live.plan(tr)
         if self.engine == "studio":
             if mode == "videos":
                 return tr("Overlapping perspective clips")
@@ -204,7 +211,8 @@ class CapturePanel(lf.ui.Panel):
     def update_summary(self, flow, tr):
         engine = "COLMAP" if SOURCES[self.mode] == "dataset" else self.engine_label
         step = self.model_step(flow.message.partition(" · ")[0]) if flow.state == "working" else None
-        values = summary(flow, tr, Path(self.source).name, engine, self.plan(tr), step)
+        name = self.live.name if SOURCES[self.mode] == "camera" else Path(self.source).name
+        values = summary(flow, tr, name, engine, self.plan(tr), step)
         if flow.state == "idle":
             values.update(self._actions)
         if self._scroll and self._last_stage != flow.state:
@@ -223,7 +231,7 @@ class CapturePanel(lf.ui.Panel):
                 self._handle.update_record_list("events", rows)
 
     def model_step(self, title):
-        if self.engine in ENGINES and self.mode < len(MODES):
+        if self.engine in ENGINES and SOURCES[self.mode] in MODES + ("camera",):
             step = title
             if title == "GPU":
                 step = STEPS[5]
@@ -249,7 +257,7 @@ class CapturePanel(lf.ui.Panel):
                 self.slam_start, self.slam_end, self.slam_fps, self.slam_width, self.video_width,
                 self.trim, self.select_frames, self.sharpness, self.overlap, self.ignore_sky, self.dense,
                 self.target, self.target_frames, self.rate_index,
-                self.avoid_seams, self.confirmed.get(self.engine, False),
+                self.live.settings(), self.avoid_seams, self.confirmed.get(self.engine, False),
                 self.checkpoints.get(self.engine, ""), self.caps.copy())
 
     def perspective_limit(self, ui, mode, tr):
@@ -343,7 +351,7 @@ class CapturePanel(lf.ui.Panel):
         previous_mode = self.mode
         _, self.mode = ui.combo(tr("Source"), self.mode,
             [tr("Photos"), tr("Video"), tr("360 photos"), tr("360 video"), tr("COLMAP dataset"),
-             tr("Video folder")])
+             tr("Video folder"), tr("Live camera")])
         mode = SOURCES[self.mode]
         if previous_mode != self.mode:
             self.engines_by_mode[previous_mode] = self.engine
@@ -352,7 +360,8 @@ class CapturePanel(lf.ui.Panel):
             self.enhancement = "none"
             self.trim = False
         folder = mode in ("photos", "panorama", "dataset", "videos")
-        self.source = self.path_field(ui, tr, tr("Folder") if folder else tr("File"), self.source, folder)
+        self.source = (self.live.fields(ui, tr) if mode == "camera" else
+                       self.path_field(ui, tr, tr("Folder") if folder else tr("File"), self.source, folder))
         if mode == "dataset":
             return mode
         choices = engines(lf)
@@ -383,7 +392,7 @@ class CapturePanel(lf.ui.Panel):
         self.checkpoints[self.engine] = self.path_field(
             ui, tr, tr("Checkpoint"), self.checkpoints.get(self.engine, ""))
         options = {"none": tr("Off"), "roma": tr("RoMa v2 seeds")}
-        if mode in ("photos", "video"):
+        if mode in ("photos", "video", "camera"):
             options["refine"] = tr("Pose refinement")
         _, option = ui.combo(tr("Enhancement"), list(options).index(self.enhancement),
                              list(options.values()))
@@ -403,6 +412,7 @@ class CapturePanel(lf.ui.Panel):
         if mode in ("video", "spherical"):
             _, self.start = ui.input_int(tr("Start (s)"), self.start)
             start = self.start
+        if mode in ("video", "spherical", "camera"):
             _, self.model_fps = ui.slider_int(tr("Sample FPS"), self.model_fps, 1, 30)
             fps = self.model_fps
         layout = "perspective"
@@ -426,6 +436,10 @@ class CapturePanel(lf.ui.Panel):
         return start, fps, limit, lens
 
     def workspace_fields(self, ui, tr):
+        if SOURCES[self.mode] == "camera":
+            # There is no source folder to save beside.
+            self.workspace = self.path_field(ui, tr, tr("Workspace"), self.workspace, True)
+            return
         _, self.custom_workspace = ui.checkbox(tr("Custom output"), self.custom_workspace)
         if self.custom_workspace:
             self.workspace = self.path_field(ui, tr, tr("Workspace"), self.workspace, True)
@@ -442,12 +456,15 @@ class CapturePanel(lf.ui.Panel):
 
     def controls(self, ui, flow, tr):
         if flow.busy:
+            self.live.recording(ui, flow, tr)
             if (flow.state in ("working", "opening") and not flow.cancel.is_set()
                     and ui.button_styled(tr("Cancel reconstruction"), "secondary", (-1, 0))):
                 flow.cancel.set()
             return
         if flow.state in ("prepared", "ready", "done") and not self.result(ui, flow, tr):
             return
+        if saved := self.live.saved(ui, flow, tr):
+            self.mode, self.source = SOURCES.index("video"), saved
         previous = self.settings()
         mode = self.source_fields(ui, tr)
         limit, fps, start, slam, lens = None, self.fps, 0, None, False
@@ -458,7 +475,7 @@ class CapturePanel(lf.ui.Panel):
             elif self.engine in ENGINES:
                 start, fps, limit, lens = self.model_settings(ui, mode, tr)
             else:
-                if mode in ("video", "spherical", "panorama"):
+                if mode in ("video", "spherical", "panorama", "camera"):
                     _, self.fps = ui.slider_int(tr("Sample FPS"), self.fps, 1, 30)
                     fps = self.fps
                 _, self.limit = ui.slider_int(tr("Frame limit"), self.limit, 2, 600)
@@ -479,7 +496,7 @@ class CapturePanel(lf.ui.Panel):
             invalid = tr("Start time must be a nonnegative whole number of seconds.")
         elif slam and slam.end and slam.end <= start:
             invalid = tr("Set End after Start or enter 0 for the full remaining video.")
-        elif self.custom_workspace and not self.workspace.strip():
+        elif (self.custom_workspace or mode == "camera") and not self.workspace.strip():
             invalid = tr("Choose a directory for the workspace.")
         allowed = bool(self.source.strip()) and not invalid
         confirmed = mode == "dataset" or self.engine not in ENGINES or self.confirmed.get(self.engine, False)
@@ -494,6 +511,9 @@ class CapturePanel(lf.ui.Panel):
             preview_hint=tr("Track during playback, then review and export in Studio Capture."),
             review_label=tr("Review masks"), review_hint=tr("Open the mask editor before tracking."),
             track_label=tr("Track video in Studio Capture"))
+        camera = mode == "camera"
+        if camera:
+            self._actions.update(self.live.labels(tr))
         if not allowed or not self._pending:
             return
         if self._pending == "track" and track:
@@ -501,9 +521,10 @@ class CapturePanel(lf.ui.Panel):
             return
         preview = interactive and self._pending in ("preview", "review")
         if preview or (self._pending == "build" and confirmed):
-            flow.prepare(lf, mode, self.source, self.workspace if self.custom_workspace else "",
+            flow.prepare(lf, mode, self.source, self.workspace if self.custom_workspace or camera else "",
                          self.engine, fps, limit,
                          checkpoint=self.checkpoints.get(self.engine, ""),
                          acknowledged=self.confirmed.get(self.engine, False), avoid_seams=lens, start=start,
                          enhancement=self.enhancement if self.engine in ENGINES else "none",
-                         slam=slam, preview=preview, review=self._pending == "review")
+                         slam=slam, preview=preview, review=self._pending == "review",
+                         recording=self.live.request() if camera else None)

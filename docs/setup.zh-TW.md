@@ -204,6 +204,24 @@ Capture Bridge 會自動執行以下 [COLMAP 指令](https://colmap.github.io/cl
 - **即時追蹤** 會用 [Studio Capture](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) 開啟錄影，投影確認後開始追蹤。**檢查遮罩** 會先開啟遮罩編輯器，可依 Studio 版本檢查行人、拍攝者和範圍設定。後續追蹤與匯出由 Capture 接手。請使用空白專案並先關閉原有的 Capture 素材。
 - **多部影片資料夾** 至少需要兩部視野重疊的一般影片。外掛會在新工作目錄建立影片連結。若系統不允許符號連結，請使用同一磁碟，並保留原檔。平行追蹤與子地圖合併由 Studio 處理。此模式不適用於無關場景或多部全景影片。
 
+## 即時攝影機
+
+在 Linux 或 Windows 錄製 USB 攝影機或 HDMI 擷取卡，再追蹤錄好的影片。Studio [只能開啟已完成的檔案](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/session.cpp#L4751-L4753)，因此停止錄影後才會開始追蹤。
+
+1. 選擇 **來源 → 即時攝影機**，再選 **攝影機** 與 **影像格式**。預設採用寬度 1920 px 以內的最大格式。接上新裝置後請按 **重新整理攝影機清單**。
+2. 設定 **攝影機幀率**，並指定空間足夠的 **工作目錄**。驅動程式可能改用相近的幀率。
+3. 按 **錄影並追蹤** 會交給 Studio Capture，按 **錄影並重建** 則使用所選引擎。請緩慢移動，讓相鄰畫面保持重疊。
+4. 按 **停止錄影**。Studio Capture 會開啟影片並開始追蹤。選 **檢查遮罩** 會先開啟遮罩編輯器。
+
+- **檔案** · 每次錄影都有獨立的 `camera-<date>-<time>-<id>/` 資料夾，內含 `camera.mp4` 與 `camera.json`。JSON 記錄平均幀率、估計掉幀數和最長間隔。重建結果放在影片旁的 `camera.mp4.lichtfeld/`。
+- **限制** · 錄滿 60 分鐘，或磁碟空間即將不足以完成檔案時，會自動停止。不會錄製聲音。
+- **中斷** · 攝影機斷線時，外掛會儲存已錄下的影片並停止。按 **以「影片」開啟錄影** 即可繼續使用。錄影中按 **取消重建**，資料夾會保留未處理的 `camera.mkv`。
+- **掉幀** · 請改用較小的格式、降低幀率，或換用較快的 USB 連接埠。MJPEG 所需的 USB 頻寬低於未壓縮格式。
+- **找不到攝影機或格式** · 請關閉其他使用攝影機的程式。Linux 使用者需有 `/dev/video*` 的存取權限，通常要加入 `video` 群組。部分 HDMI 擷取卡可能要先收到訊號，才會列出格式。
+- **360° 攝影機** · 若攝影機輸出已拼接的 2:1 畫面，錄影仍視為一般影片。請改用 **360° 影片** 開啟 `camera.mp4`。目前不支援透過網路傳送影像的 IP 攝影機。
+
+[運作方式與尚未測試的項目](design.zh-TW.md#即時攝影機)
+
 ## 輸入資料
 
 | 來源 | 需求 |
@@ -214,6 +232,7 @@ Capture Bridge 會自動執行以下 [COLMAP 指令](https://colmap.github.io/cl
 | 360° 影片 | 已拼接、方向正確的 2:1 影片。請人工確認接縫和投影。 |
 | GoPro MAX2 | 選擇「360° 影片」及相容的雙軌 `.360`。Studio SLAM 可選整段或時間範圍，本機模型可指定起點，自訂模型從片頭取樣。 |
 | Insta360 X5／X6 | 實驗性 `.insv` 僅限 **Studio SLAM**，需保留校正資訊及配套檔案。模型推論請先匯出已拼接的 MP4。 |
+| 即時攝影機 | USB 攝影機或 HDMI 擷取卡，請參閱[即時攝影機](setup.zh-TW.md#即時攝影機)。尚未以實體攝影機測試。 |
 | COLMAP 資料集 | 指定含 `images/` 及 `sparse/0/` 或 `sparse/` 的根目錄。cameras、images 和 points3D 皆須有資料，且同為文字或二進位格式。 |
 
 ### 專案目錄
@@ -268,7 +287,7 @@ git -C "$hub/facebookresearch_dinov3_$rev" checkout --detach "$rev"
 
 Studio SLAM 需要支援 `--slam`、`--slam-no-dense`、`--slam-equirectangular` 和 `--slam-frame-select`。關閉天空篩選需支援 `--slam-no-sky-mask`。建議使用上述實測版本。
 
-影片與全景檢查需要 `ffprobe`。影片取樣需要 FFmpeg。Studio SLAM 處理剪輯、縮放、MAX2 或全景照片序列時，需要支援影像序列、原始視訊、縮放和 libx264 的 `ffmpeg`。可透過 `CAPTURE_BRIDGE_FFPROBE`、`CAPTURE_BRIDGE_FFMPEG`、`CAPTURE_BRIDGE_STUDIO` 指定路徑。Linux 可自動偵測目前的 Studio 執行檔。
+影片與全景檢查需要 `ffprobe`。影片取樣需要 FFmpeg。**即時攝影機** 需要 FFmpeg 5.1 以上版本，並支援 libx264，以及 Linux 的 [v4l2](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/v4l2.c) 或 Windows 的 [dshow](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/dshow.c)。Studio SLAM 處理剪輯、縮放、MAX2 或全景照片序列時，需要支援影像序列、原始視訊、縮放和 libx264 的 `ffmpeg`。可透過 `CAPTURE_BRIDGE_FFPROBE`、`CAPTURE_BRIDGE_FFMPEG`、`CAPTURE_BRIDGE_STUDIO` 指定路徑。Linux 可自動偵測目前的 Studio 執行檔。
 
 MAX2 另需 Vulkan。用 `ffmpeg -hide_banner -h filter=v360_vulkan` 確認支援 `gopromax` 和 `overlap`。可將支援縮放和原始視訊輸出的投影專用版本放在 `~/.local/share/lichtfeld-capture-bridge/ffmpeg`，編碼器仍由 PATH 尋找。自行指定的 FFmpeg 必須支援兩個階段。廠商原檔無法讀取時，可從 GoPro Player 或 Insta360 Studio 匯出完整的 2:1 全景 MP4。
 

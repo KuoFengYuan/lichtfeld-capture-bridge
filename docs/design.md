@@ -110,6 +110,22 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 MAX2 inspection requires two 5888 × 1920 full-range 8-bit GoPro H.265 streams with matching packet timestamps. Projection uses actual stream indices and 64 pixels of overlap. Local models use 4096 × 2048 JPEG panoramas directly and record frame indices, PTS and time base in `sample/capture.json`. Studio SLAM streams raw projected frames into one H.264 encode. It converts full range to video levels and downsamples the 4K projection for the 2K preset. Custom providers receive the panorama folder. Check seams manually. For INSV, [host calibration](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/recording_calibration.cpp#L364-L418) depends on lens metadata and stream layout.
 
+## Live camera
+
+**Why it records first** · At the reference commit, Studio's SLAM session [accepts a regular file or folder](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/session.cpp#L4751-L4753) and [finishes at the end of the file](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/video.cpp#L1529-L1530). Studio Capture [starts it with real-time mode off](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py#L274). Plugins have no call that supplies frames. Tracking while the camera runs therefore needs a change in Studio.
+
+| Option | Result | Decision |
+| --- | --- | --- |
+| Record, then hand over the file | Works with every engine and keeps the footage. Tracking waits until recording stops. | First version |
+| Track short segments while recording | Earlier feedback, but each segment gets its own map and Studio must merge them. | Later, after hardware tests |
+| Feed frames to a Studio session | True live tracking. | Needs an upstream interface |
+
+[The recorder](../camera.py) runs one FFmpeg process per recording. FFmpeg's [v4l2](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/v4l2.c) and [dshow](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/dshow.c) inputs supply the device and format lists. H.264 (veryfast, CRF 15) goes to Matroska, which stays readable after a crash, and is copied to MP4 without encoding again. The camera's timestamps are kept, so the bridge estimates dropped frames from gaps longer than the median interval. [The panel controls](../panels/camera_controls.py) load a 320 px preview twice a second. Stopping sends FFmpeg its quit key. From then on the MP4 follows the same path as any regular video.
+
+**Tested** · FFmpeg 6.1.1 on Linux with a generated 640 × 360 stream at 30 fps in place of the camera. The tests cover stopping, five removed frames, early disconnection, a failed start, cancellation and low disk space. Device listings are parsed from sample text that follows the FFmpeg n8.0 source.
+
+**Not tested** · No physical camera or capture card was available, on Linux or Windows. Device discovery, format selection, permissions, unplugging, sustained 1080p or 4K recording and the preview inside Studio all need a hardware check.
+
 ## Studio SLAM benchmark
 
 **One private GoPro MAX2 recording** · 173.7 s · two 5888 × 1920 streams at 29.97 fps · 1,737 panoramas at 10 fps. The bridge used video only. No external poses or points were supplied.
@@ -161,7 +177,7 @@ Linux x86-64, RTX 5070, Studio `2de8f4f49`, Python 3.12, PyTorch 2.9.1+cu128. Lo
 | Phone photos, single perspective sequence | 24 LoopMap and 12 Omega views, each trained for 500 headless steps. |
 | Native Studio SLAM and custom providers | Earlier checks covered phone photos, derived videos, stitched panoramas, MAX2 and a synthetic wall provider. |
 
-The tests establish handoff and training, with no survey ground truth. For longer 360° runs, use Studio SLAM or split local model input into smaller jobs. Live input, sustained realtime speed and original X5/X6 footage remain unverified.
+The tests establish handoff and training, with no survey ground truth. For longer 360° runs, use Studio SLAM or split local model input into smaller jobs. [Live camera](design.md#live-camera) recording on physical devices, sustained realtime speed and original X5/X6 footage remain unverified.
 
 ## Corridor
 

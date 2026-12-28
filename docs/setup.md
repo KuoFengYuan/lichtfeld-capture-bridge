@@ -204,6 +204,24 @@ For a long recording, choose **Studio SLAM** and keep **Full video**. The tracke
 - **Live tracking** opens the recording in [Studio Capture](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py) and starts tracking once the projection is ready. **Review masks** opens the mask editor first. Check people, operator and range controls supported by your Studio build. Finish tracking and export in Capture. Use an empty project and close any previous Capture source first.
 - **Video folder** requires at least two overlapping perspective clips. The bridge links video files into a new job folder. Use the same drive if symbolic links are unavailable. Keep the originals in place. Studio owns parallel tracking and submap merging. Unrelated scenes and multiple panoramic clips are outside this mode.
 
+## Live camera
+
+Record a USB camera or HDMI capture card on Linux or Windows, then track the recording. Studio [opens finished files only](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/session.cpp#L4751-L4753), so tracking starts after you stop recording.
+
+1. Choose **Source → Live camera**. Pick a **Camera** and **Format**. The default is the largest format up to 1920 px wide. Click **Refresh cameras** after connecting a device.
+2. Set **Camera FPS** and a **Workspace** with free space. The driver may choose a nearby rate.
+3. Click **Record and track** for Studio Capture, or **Record and reconstruct** for the selected engine. Move slowly and keep consecutive views overlapping.
+4. Click **Stop recording**. Studio Capture opens the video and starts tracking. **Review masks** opens the mask editor first.
+
+- **Files** · Each recording gets a `camera-<date>-<time>-<id>/` folder with `camera.mp4` and `camera.json`. The JSON lists the average rate, estimated dropped frames and longest gap. Reconstruction runs go in `camera.mp4.lichtfeld/` beside the video.
+- **Limits** · Recording ends by itself after 60 minutes, or when the disk has too little space left to finish the file. Audio is not recorded.
+- **Interruptions** · If the camera disconnects, the bridge saves the video up to that point and stops. Click **Open recording as Video** to use it. **Cancel reconstruction** while recording leaves an unprocessed `camera.mkv` in the folder.
+- **Dropped frames** · Choose a smaller format or a lower rate, or use a faster USB port. MJPEG formats need less USB bandwidth than raw ones.
+- **No camera or formats** · Close other camera apps. On Linux, your user needs access to `/dev/video*`, often through the `video` group. Some HDMI cards may need a signal before they list formats.
+- **360° cameras** · A webcam that outputs stitched 2:1 video is recorded as regular video. Open its `camera.mp4` with **360 video** instead. Network (IP) cameras are not supported yet.
+
+[How it works and what remains untested](design.md#live-camera)
+
 ## Inputs
 
 | Source | Requirements |
@@ -214,6 +232,7 @@ For a long recording, choose **Studio SLAM** and keep **Full video**. The tracke
 | 360 video | Upright stitched 2:1 video. Inspect the seam and confirm projection manually. |
 | GoPro MAX2 | Select **360 video** and a compatible dual-track `.360`. Set **Start (s)** for either local model. Studio SLAM supports a full run or a range. Custom providers start at the beginning. |
 | Insta360 X5 / X6 | Experimental `.insv` with calibration and companion files in place, **Studio SLAM** only. For model inference export a stitched MP4. |
+| Live camera | USB camera or HDMI capture card. See [Live camera](setup.md#live-camera). Not yet tested with a physical camera. |
 | COLMAP dataset | Select a root with `images/` and nonempty cameras, images and points3D tables in `sparse/0/` or `sparse/`, all text or all binary. |
 
 ### Project layout
@@ -268,7 +287,7 @@ Skip the clone if the matching DINOv3 cache already exists. Review the [model no
 
 Studio SLAM needs `--slam`, `--slam-no-dense`, `--slam-equirectangular` and `--slam-frame-select`. Disabling sky filtering requires `--slam-no-sky-mask`. Use the tested build linked above for all controls.
 
-Use `ffprobe` for video inspection and panorama checks. For video sampling install FFmpeg. Trimming, resizing, MAX2 and panorama sequences need `ffmpeg` with image sequence, raw video, scaling and libx264 support. Override paths with `CAPTURE_BRIDGE_FFPROBE`, `CAPTURE_BRIDGE_FFMPEG` or `CAPTURE_BRIDGE_STUDIO`. Linux detects the running Studio executable.
+Use `ffprobe` for video inspection and panorama checks. For video sampling install FFmpeg. **Live camera** needs FFmpeg 5.1 or later with libx264 and [v4l2](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/v4l2.c) on Linux or [dshow](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/dshow.c) on Windows. Trimming, resizing, MAX2 and panorama sequences need `ffmpeg` with image sequence, raw video, scaling and libx264 support. Override paths with `CAPTURE_BRIDGE_FFPROBE`, `CAPTURE_BRIDGE_FFMPEG` or `CAPTURE_BRIDGE_STUDIO`. Linux detects the running Studio executable.
 
 MAX2 also requires Vulkan. Check that `ffmpeg -hide_banner -h filter=v360_vulkan` lists `gopromax` and `overlap`. You can place a projection build with scaling and raw video output at `~/.local/share/lichtfeld-capture-bridge/ffmpeg` and keep the encoder on PATH. An explicit FFmpeg override must support both stages. If a vendor format fails, export a full stitched 2:1 MP4 from GoPro Player or Insta360 Studio.
 

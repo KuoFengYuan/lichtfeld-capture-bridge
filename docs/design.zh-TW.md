@@ -110,6 +110,22 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 MAX2 目前需兩條 5888 × 1920、全範圍 8 位元 GoPro H.265 影像軌，封包時間戳必須相同。投影依實際軌道索引與 64 像素重疊區處理。本機模型直接讀取 4096 × 2048 JPEG，在 `sample/capture.json` 保留原始幀號、PTS 和時間基準。Studio SLAM 將投影後的影格直接送入 H.264 編碼器，先把全範圍轉為影片亮度範圍。2K 模式會將 4K 投影縮小。自訂引擎會收到全景照片資料夾。請人工檢查接縫。INSV 的[宿主校正流程](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/recording_calibration.cpp#L364-L418) 取決於鏡頭資訊與軌道配置。
 
+## 即時攝影機
+
+**先錄影的原因** · 在參考版本中，Studio 的 SLAM 工作階段[只接受一般檔案或資料夾](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/session.cpp#L4751-L4753)，並在[讀到檔案結尾時結束](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/video.cpp#L1529-L1530)。Studio Capture [啟動時關閉即時模式](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/lfs_plugins/capture/handoff.py#L274)，也沒有提供外掛傳入影格的介面。若要邊拍邊追蹤，必須修改 Studio。
+
+| 方案 | 結果 | 決定 |
+| --- | --- | --- |
+| 錄影後交出檔案 | 適用於所有引擎，並保留原始影片。停止錄影後才開始追蹤。 | 第一版 |
+| 錄影時分段追蹤 | 可較早看到結果，但每段各有一份地圖，需由 Studio 合併。 | 實機測試後再評估 |
+| 將影格直接傳給 Studio | 真正的即時追蹤。 | 需要 Studio 提供介面 |
+
+[錄影程式](../camera.py)每次錄影只執行一個 FFmpeg 程序。裝置與格式清單來自 FFmpeg 的 [v4l2](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/v4l2.c) 與 [dshow](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavdevice/dshow.c) 輸入。H.264（veryfast、CRF 15）先寫入當機後仍可讀取的 Matroska，再直接複製到 MP4，不重新編碼。錄影保留攝影機的時間戳，因此可用超過中位數的間隔估計掉幀數。[面板控制項](../panels/camera_controls.py)每秒更新兩次 320 px 預覽。停止錄影時會送出 FFmpeg 的結束按鍵，之後 MP4 的處理流程與一般影片相同。
+
+**已測試** · Linux 上的 FFmpeg 6.1.1，以產生的 640 × 360、30 fps 串流代替攝影機。測試涵蓋停止、移除五個影格、提前斷線、啟動失敗、取消和磁碟空間不足。裝置清單以符合 FFmpeg n8.0 原始碼格式的範例文字測試。
+
+**尚未測試** · 沒有可用的實體攝影機或擷取卡，Linux 與 Windows 皆未實測。裝置偵測、格式選擇、存取權限、拔除裝置、長時間 1080p 或 4K 錄影，以及 Studio 內的預覽畫面，都需要實機確認。
+
 ## Studio SLAM 實測
 
 **一段私人 GoPro MAX2 實拍錄影** · 173.7 秒 · 兩條 5888 × 1920、29.97 fps 影像軌 · 每秒取樣 10 幀，共 1,737 幀全景。僅使用影片，不匯入外部相機姿態或點雲。
@@ -161,7 +177,7 @@ Linux x86-64、RTX 5070、Studio `2de8f4f49`、Python 3.12、PyTorch 2.9.1+cu128
 | 同一段手機透視照片序列 | LoopMap 取 24 張，Omega 取 12 張，命令列各完成 500 步。 |
 | Studio SLAM 與自訂模型 | 先前驗證涵蓋手機照片、衍生影片、已拼接全景、MAX2 和合成牆面轉接器。 |
 
-上述測試驗證資料交接與訓練，無獨立測量真值。長篇 360° 影片可用 Studio SLAM，也可分段交給本機模型。即時相機、持續即時效能及 X5／X6 原檔尚未實測。
+上述測試驗證資料交接與訓練，無獨立測量真值。長篇 360° 影片可用 Studio SLAM，也可分段交給本機模型。實體裝置的[即時攝影機](design.zh-TW.md#即時攝影機)錄影、持續即時效能及 X5／X6 原檔尚未實測。
 
 ## 走廊
 
