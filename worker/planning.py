@@ -41,6 +41,10 @@ def initial_budget(count, budget, group):
 
 def section_size(count, budget, group):
     """Hold a bounded number of full-size depth predictions per local solve."""
+    # Ten or more panoramas per batch give enough global anchors for a whole recording of this
+    # length. Sections would repeat the anchor and overlap passes without improving the path.
+    if group > 1 and budget >= 60 and count <= 22 * budget:
+        return count
     size = min(576, max(128, budget * 8)) // group * group
     return count if count <= size else min(size, ceil(count / (2 * group)) * group)
 
