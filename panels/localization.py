@@ -121,7 +121,7 @@ _ZH_TW = {
     "Pose refinement needs three or more single-lens views.": "姿態精修需要同一鏡頭的三張以上影像。",
     "Use 3+ overlapping views from one lens.": "使用同一鏡頭的三張以上重疊影像。",
     "Experimental. Adds verified points and keeps camera poses fixed.": "實驗功能。固定相機姿態，只加入通過檢查的點。",
-    "Preparing faces for matching": "準備特徵匹配視角",
+    "Preparing high-resolution faces": "準備高解析視角",
     "Sampling panoramas": "擷取全景影格",
     "Sampling video frames": "擷取影片影格",
     "Choose a video and a time range.": "請選擇影片及時間區間。",

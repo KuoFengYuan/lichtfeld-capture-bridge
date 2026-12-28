@@ -222,7 +222,7 @@ MAX2 指定時間範圍時，外掛先核對雙軌時間戳，接著跳至第一
 
 選取 **360° 照片** 或 **360° 影片**，再選**重建強化 → 姿態精修**。拍攝時須移動相機並保留重疊。原始 INSV、**即時追蹤** 和 **檢查遮罩** 沿用 Studio 流程。
 
-**LoopMap 或 VGGT-Omega** · 至少使用三張全景。模型從影像預測軌跡，直接交給 [prior-pose-refine](#姿態精修) 和 COLMAP 修正姿態，保留模型原始點雲。COLMAP 執行一輪三角化與束調整。特徵配對可使用高於訓練的解析度，過程不需 SLAM。
+**LoopMap 或 VGGT-Omega** · 至少使用三張全景。模型從影像預測軌跡，直接交給 [prior-pose-refine](#姿態精修) 和 COLMAP 修正姿態，保留模型原始點雲。COLMAP 執行一輪三角化與束調整。訓練影像會從原始全景圖重新裁切，每面最高 1,104 px，不再使用模型輸入的 384 px。過程不需 SLAM。
 
 **Studio SLAM** · 先追蹤軌跡並匯出六面資料集。按**開始重建**時可使用下列選項。
 
@@ -241,7 +241,7 @@ python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillo
 
 Studio SLAM 至少需匯出六個全景時間點。**姿態精修** 需要 [1,000 個初始點](https://github.com/KuoFengYuan/prior-pose-refine/blob/b4529a7ef6870d70ff111ccb4b1462b659343f3c/prior_pose_refine.py#L230-L250) 才能選擇影像配對。SLAM 地圖點不足時仍可選用 **LoopMap 補點**。
 
-兩種流程都保留原始 `dataset/`。修正或補點通過驗證後，Studio 才會載入 `enhanced/`。兩者保留相同的 PINHOLE 影像，原始深度圖只搭配原始姿態。點開 **檔案位置** 可複製路徑。`fusion.json` 記錄實際套用項目、略過原因與耗時。診斷見 `setup.log`、`enhancement.log` 及 `refined/work/`。[方法](design.zh-TW.md#全景取景) · [SLAM 實測](design.zh-TW.md#360-精修實測)
+兩種流程都保留原始 `dataset/`。修正或補點通過驗證後，Studio 才會載入 `enhanced/`。兩者的 PINHOLE 視角相同，LoopMap 或 VGGT-Omega 精修後，`enhanced/` 的影像像素較多。原始深度圖只搭配原始姿態。點開 **檔案位置** 可複製路徑。`fusion.json` 記錄實際套用項目、略過原因與耗時。診斷見 `setup.log`、`enhancement.log` 及 `refined/work/`。[方法](design.zh-TW.md#全景取景) · [SLAM 實測](design.zh-TW.md#360-精修實測)
 
 出現 **沿用原始姿態 · 修正幅度過大** 時，仍可檢視原始重建並訓練。實測每秒 15 幀、連續 18 張 MAX2 全景時，80 個通過初篩的視角，位置修正中位數達相鄰步距中位數的 20.7%，超過 [20% 上限](../worker/prior.py)，因此保留全部 108 個原始視角。若要重試，可選擇較長、相機有移動且畫面重疊的片段。
 

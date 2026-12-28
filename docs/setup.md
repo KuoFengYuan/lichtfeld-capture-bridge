@@ -222,7 +222,7 @@ For a long recording, choose **Studio SLAM** and keep **Full video**. The tracke
 
 Choose **360 photos** or **360 video**, then **Enhancement → Pose refinement**. Use overlapping images with camera movement. Original INSV, **Live tracking** and **Review masks** use Studio’s own workflow.
 
-**LoopMap or VGGT-Omega** · Use at least three panoramas. The model predicts the path from images. [prior-pose-refine](#pose-refinement) and COLMAP adjust the poses directly, keeping the model’s original points. COLMAP runs one round of triangulation and bundle adjustment. It can match at higher resolution than training. This path runs without SLAM.
+**LoopMap or VGGT-Omega** · Use at least three panoramas. The model predicts the path from images. [prior-pose-refine](#pose-refinement) and COLMAP adjust the poses directly, keeping the model’s original points. COLMAP runs one round of triangulation and bundle adjustment. Training then uses images cut again from your original panoramas, up to 1,104 px per face instead of the model’s 384 px. This path runs without SLAM.
 
 **Studio SLAM** · The tracker first exports a six-face dataset. The following options apply to **Reconstruct**.
 
@@ -241,7 +241,7 @@ python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillo
 
 For Studio SLAM, export at least six panoramas. **Pose refinement** needs [1,000 prior points](https://github.com/KuoFengYuan/prior-pose-refine/blob/b4529a7ef6870d70ff111ccb4b1462b659343f3c/prior_pose_refine.py#L230-L250) for pair selection. A sparse SLAM map can still use **LoopMap points**.
 
-For both paths, `dataset/` keeps the original export. Studio imports `enhanced/` only if corrections or seeds pass validation. Both use the same PINHOLE pixels. Original depth maps stay with the original poses. Copy either path under **Files**. Check `fusion.json` for changes, skips and timings. Diagnostics are in `setup.log`, `enhancement.log` and `refined/work/`. [Method](design.md#panoramas) · [SLAM measurements](design.md#360-refinement-benchmark)
+For both paths, `dataset/` keeps the original export. Studio imports `enhanced/` only if corrections or seeds pass validation. Both use the same PINHOLE views. After a LoopMap or VGGT-Omega refinement, those in `enhanced/` have more pixels. Original depth maps stay with the original poses. Copy either path under **Files**. Check `fusion.json` for changes, skips and timings. Diagnostics are in `setup.log`, `enhancement.log` and `refined/work/`. [Method](design.md#panoramas) · [SLAM measurements](design.md#360-refinement-benchmark)
 
 **Kept original face poses · Correction too large** means the original reconstruction is still available to inspect and train. With 18 consecutive MAX2 panoramas at 15 fps, the median position change across 80 eligible views was 20.7% of the median distance between frames. The [20% limit](../worker/prior.py) preserved all 108 original views. To retry, choose a longer section with camera movement and overlapping views.
 

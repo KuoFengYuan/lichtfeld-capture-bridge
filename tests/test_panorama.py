@@ -51,36 +51,81 @@ class PanoramaGeometry(unittest.TestCase):
         model.images[1].projection_center.return_value = np.ones(3)
         self.assertIsNone(rig.load_rig(model, Path(".")))
 
-    def test_matching_faces_keep_capture_order_and_never_upscale_small_panoramas(self):
+    def test_larger_faces_keep_capture_order_and_never_upscale_small_panoramas(self):
         from PIL import Image
         from worker import geometry, native_refine
 
-        for layout, width in (("cube", 6), ("lens", 8)):
-            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+        for layout, width, source, sizes in (
+                ("cube", 6, 1024, {}), ("cube", 6, 2048, dict(matching=576)),
+                ("cube", 6, 4096, dict(matching=768, training=1104)), ("cube", 6, 8192, dict(matching=768, training=1104)),
+                ("lens", 8, 4096, dict(matching=768, training=896))):
+            with self.subTest(layout=layout, source=source), tempfile.TemporaryDirectory() as tmp:
                 job = Path(tmp)
                 spec = dict(layout=layout, images=["a", "b", "c"], edge=384)
                 (job / "request.json").write_text(json.dumps(spec))
-                target = job / "matching"
-                with patch.object(Image, "open") as read:
-                    read.return_value.__enter__.return_value.size = (1024, 512)
-                    native_refine.project_for_matching(job, target)
-                self.assertFalse(target.exists())
+                target = job / "views"
 
                 def images(paths, projection):
                     self.assertEqual(paths, spec["images"])
-                    self.assertEqual(len(projection), width)
-                    self.assertEqual(projection[0].size, 768)
-                    for index in range(1, 3 * width + 1):
-                        yield np.full((2, 2, 3), index, np.uint8)
+                    self.assertEqual([face.size for face in projection],
+                                     [edge for edge in sizes.values() for _ in range(width)])
+                    for capture in range(3):
+                        for face in projection:
+                            index = capture * width + projection.index(face) % width + 1
+                            yield np.full((2, 2, 3), (index, face.size // 16, 0), np.uint8)
 
                 with (patch.object(Image, "open") as read, patch.object(geometry, "project_faces", images),
                       patch("builtins.print") as report):
-                    read.return_value.__enter__.return_value.size = (4096, 2048)
-                    native_refine.project_for_matching(job, target)
-                self.assertIn(f"{3 * width} / {3 * width} · 768 px", report.call_args.args[0])
-                for i in range(1, 3 * width + 1):
-                    with Image.open(target / f"view_{i:06d}.png") as frame:
-                        self.assertEqual(frame.getpixel((0, 0)), (i, i, i))
+                    read.return_value.__enter__.return_value.size = (source, source // 2)
+                    native_refine.project_views(job, target)
+                self.assertEqual({path.name for path in target.iterdir()} if target.exists() else set(), set(sizes))
+                if sizes:
+                    self.assertIn(f"{3 * width} / {3 * width} · {max(sizes.values())} px", report.call_args.args[0])
+                for folder, edge in sizes.items():
+                    self.assertEqual(len(list((target / folder).iterdir())), 3 * width)
+                    for i in range(1, 3 * width + 1):
+                        with Image.open(target / folder / f"view_{i:06d}.png") as frame:
+                            self.assertEqual(frame.getpixel((0, 0)), (i, edge // 16, 0))
+
+    @unittest.skipUnless(find_spec("pycolmap"), "Requires pycolmap")
+    def test_refined_dataset_scales_every_camera_with_its_larger_images(self):
+        import pycolmap
+        from PIL import Image
+        from worker import panorama
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = [f"view_{i:06d}.png" for i in range(1, 7)]
+            model = pycolmap.Reconstruction()
+            for i, name in enumerate(names, 1):
+                camera = pycolmap.Camera(camera_id=i, model="PINHOLE", width=384, height=384,
+                                         params=[150., 150., 192., 192.])
+                model.add_camera_with_trivial_rig(camera)
+                model.add_image_with_trivial_frame(pycolmap.Image(name=name, camera_id=i, image_id=i),
+                                                   pycolmap.Rigid3d())
+            model.add_point3D(np.array([1., 2., 3.]), pycolmap.Track(), np.array([9, 8, 7], np.uint8))
+            group = SimpleNamespace(paths=np.array([[root / "source/images" / name for name in names]]))
+            for folder, edge in (("source/images", 384), ("views", 1104)):
+                (root / folder).mkdir(parents=True)
+                for name in names:
+                    Image.new("RGB", (edge, edge)).save(root / folder / name)
+            args = (model, group, None, np.empty((0, 6)), root / "source")
+            panorama.write_dataset(*args, root / "plain")
+            panorama.write_dataset(*args, root / "large", root / "views")
+            for folder, edge in (("plain", 384), ("large", 1104)):
+                saved = pycolmap.Reconstruction(root / folder / "sparse/0")
+                self.assertEqual(saved.num_points3D(), 1)
+                for image in saved.images.values():
+                    camera = image.camera
+                    with Image.open(root / folder / "images" / image.name) as file:
+                        self.assertEqual(file.size, (camera.width, camera.height))
+                    scale = edge / 384
+                    np.testing.assert_allclose(camera.params, np.array([150, 150, 192, 192]) * scale)
+            self.assertFalse((root / "views").exists())
+            self.assertEqual(len(list((root / "source/images").iterdir())), 6)
+            (root / "views").mkdir()
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                panorama.write_dataset(*args, root / "broken", root / "views")
 
     def test_projected_groups_match_the_original_six_or_eight_virtual_directions(self):
         from worker.geometry import faces

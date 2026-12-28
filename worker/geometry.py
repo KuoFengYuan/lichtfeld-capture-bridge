@@ -69,7 +69,6 @@ def _read_photo(path):
 
 def project_faces(paths, rig):
     """Yield one RGB face at a time in capture order, reusing ray grids for equal-size inputs."""
-    edge = rig[0].size
     lock = Lock()
 
     @lru_cache(maxsize=1)
@@ -86,7 +85,8 @@ def project_faces(paths, rig):
             grids = sampling_grids(w, h)
         pixels = np.asarray(photo)
         tiles = (cv2.remap(pixels, *grid, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP) for grid in grids)
-        return [cv2.resize(tile, (edge, edge), interpolation=cv2.INTER_AREA) for tile in tiles]
+        return [cv2.resize(tile, (face.size, face.size), interpolation=cv2.INTER_AREA)
+                for tile, face in zip(tiles, rig)]
 
     for tiles in read_images(project, paths):
         yield from tiles
