@@ -27,6 +27,8 @@ The Studio panel starts a cancellable job. The bridge verifies the local checkpo
 
 Closing Studio also ends the job. Studio [exits without finalizing Python](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/python/runner.cpp#L1583) and doesn't unload plugins first, so the plugin can't stop a worker at that point. Instead, [each command](../commands.py) gets a guard that the operating system triggers when Studio's process ends, including after a crash. On Linux, a small `/bin/sh` process waits on a pipe from Studio, then ends the command's process group. On Windows, a [job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) ends the command and its child processes.
 
+[Each running job](../job_files.py) also holds a file lock on a marker in its folder. The operating system releases the lock when Studio’s process ends, but the marker stays. The next job in that workspace treats a marker it can lock as an interrupted run and [removes its temporary files](setup.md#project-layout). A locked marker belongs to a running job.
+
 Perspective frames use EXIF orientation and a common centered crop on a 16-pixel grid. For each output pixel we unproject positive finite Z depth, accounting for COLMAP's half-pixel convention. Omega seeds exclude confidence below the 25th percentile. Deterministic stratified sampling targets 160,000 colored seeds, with at least one per view. [The shared exporter](../providers.py) publishes training PNGs, PINHOLE cameras in COLMAP text, untracked points, matching float TIFFs in `depths/` and `captures.json` together. Depth supervision is optional in Studio.
 
 ### Automatic batches for LoopMap and VGGT-Omega

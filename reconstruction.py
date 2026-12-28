@@ -13,6 +13,7 @@ import time
 from . import bridge
 from .commands import read_progress as read_progress
 from .commands import run_command
+from .job_files import active, remove_interrupted, remove_refinement
 from .capture_media import Capture, prepare_capture
 from .slam import SlamOptions, check_views, run_slam
 from .providers import run_provider
@@ -157,6 +158,7 @@ def _enhance_panorama(worker, source, job, capture, cancel, status, *, setup_sec
             status(f"Kept original face poses · {reason}")
         elif helper:
             status(f"Poses refined · {calibration['updated']:,} / {calibration['views']:,}")
+            remove_refinement(job)
         else:
             status(f"Faces aligned · {calibration['before_px'][0]:.3f} → {calibration['after_px'][0]:.3f} px")
         if weights:
@@ -206,59 +208,62 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
     if native and not preview:
         command = host_command()
     workspace.mkdir(parents=True, exist_ok=True)
+    remove_interrupted(workspace)
     job = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=workspace))
-    if provider is not None and not native:
-        if plan["route"] == "gopro_eac":
-            status("Checking both MAX2 tracks and projecting panoramas")
-            sampled = bridge.sample(mode, path, job / "sample", fps, limit, cancel)
-            path = job / "sample" / "frames"
-            mode, fps = "panorama", sampled["sample_fps"]
-        status("Running model provider")
-        result = run_provider(provider, path, job, mode, fps, limit, cancel, status)
-        return validate_dataset(result), job
+    with active(job):
+        if provider is not None and not native:
+            if plan["route"] == "gopro_eac":
+                status("Checking both MAX2 tracks and projecting panoramas")
+                sampled = bridge.sample(mode, path, job / "sample", fps, limit, cancel)
+                path = job / "sample" / "frames"
+                mode, fps = "panorama", sampled["sample_fps"]
+            status("Running model provider")
+            result = run_provider(provider, path, job, mode, fps, limit, cancel, status)
+            return validate_dataset(result), job
 
-    # Run dependency checks before sampling. Grouped faces from either engine
-    # share validation and refinement, separate from single-lens processing.
-    panorama = mode in ("panorama", "spherical") and not insta
-    method = "none"
-    if native and not preview:
-        method = enhancement
-    elif not native and panorama and enhancement == "refine":
-        if not acknowledged:
-            raise PermissionError("Confirm the research terms for the selected model.")
-        method = "prior"
+        # Run dependency checks before sampling. Grouped faces from either engine
+        # share validation and refinement, separate from single-lens processing.
+        panorama = mode in ("panorama", "spherical") and not insta
+        method = "none"
+        if native and not preview:
+            method = enhancement
+        elif not native and panorama and enhancement == "refine":
+            if not acknowledged:
+                raise PermissionError("Confirm the research terms for the selected model.")
+            method = "prior"
 
-    worker = capture = None
-    setup_seconds = 0
-    if method != "none":
-        if not panorama:
-            raise ValueError("Unsupported enhancement for this source.")
-        setup_start = time.monotonic()
-        worker = _panorama_worker(method, job, checkpoint, acknowledged, cancel, status)
-        setup_seconds = time.monotonic() - setup_start
+        worker = capture = None
+        setup_seconds = 0
+        if method != "none":
+            if not panorama:
+                raise ValueError("Unsupported enhancement for this source.")
+            setup_start = time.monotonic()
+            worker = _panorama_worker(method, job, checkpoint, acknowledged, cancel, status)
+            setup_seconds = time.monotonic() - setup_start
 
-    if native:
-        options = slam or SlamOptions(select=mode != "photos")
-        capture = prepare_capture(path, plan, job, fps, limit, start, options, cancel, status)
+        if native:
+            options = slam or SlamOptions(select=mode != "photos")
+            capture = prepare_capture(path, plan, job, fps, limit, start, options, cancel, status)
+            if cancel.is_set():
+                raise InterruptedError("Cancelled")
+            if preview:
+                return capture, job
+            media_seconds = time.monotonic() - started - setup_seconds
+            result = run_slam(command, capture, job, options, cancel, status, media_seconds=media_seconds)
+        else:
+            result = export_dataset(engine, path, job, mode, fps, limit, cancel, status, run_command,
+                                    checkpoint=checkpoint, acknowledged=acknowledged, avoid_seams=avoid_seams,
+                                    start=start, end=end, enhancement="none" if worker else enhancement)
+            status("Checking model output" if worker else "Validating COLMAP dataset")
+
         if cancel.is_set():
             raise InterruptedError("Cancelled")
-        if preview:
-            return capture, job
-        media_seconds = time.monotonic() - started - setup_seconds
-        result = run_slam(command, capture, job, options, cancel, status, media_seconds=media_seconds)
-    else:
-        result = export_dataset(engine, path, job, mode, fps, limit, cancel, status, run_command,
-                                checkpoint=checkpoint, acknowledged=acknowledged, avoid_seams=avoid_seams,
-                                start=start, end=end, enhancement="none" if worker else enhancement)
-        status("Checking model output" if worker else "Validating COLMAP dataset")
-
-    if cancel.is_set():
-        raise InterruptedError("Cancelled")
-    result = validate_dataset(result)
-    if worker:
-        result = _enhance_panorama(worker, result, job, capture, cancel, status,
-                                   setup_seconds=setup_seconds, engine=engine)
-    elif not native and enhancement == "refine":
-        # Grouped cameras report their own accepted or rejected corrections above.
-        status("Poses refined")
-    return result, job
+        result = validate_dataset(result)
+        if worker:
+            result = _enhance_panorama(worker, result, job, capture, cancel, status,
+                                       setup_seconds=setup_seconds, engine=engine)
+        elif not native and enhancement == "refine":
+            # Grouped cameras report their own accepted or rejected corrections above.
+            status("Poses refined")
+            remove_refinement(job)
+        return result, job

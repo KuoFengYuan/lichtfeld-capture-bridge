@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
@@ -19,6 +20,7 @@ package = ModuleType("capture_under_test")
 package.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules[package.__name__] = package
 bridge = importlib.import_module(package.__name__ + ".bridge")
+job_files = importlib.import_module(package.__name__ + ".job_files")
 jobs = importlib.import_module(package.__name__ + ".reconstruction")
 models = importlib.import_module(package.__name__ + ".models")
 providers = importlib.import_module(package.__name__ + ".providers")
@@ -479,6 +481,148 @@ class Inputs(unittest.TestCase):
                              threading.Event(), Mock(), acknowledged=True)
         self.assertEqual(export.call_args.args[1], source)
         self.assertEqual(export.call_args.args[3], "panorama")
+
+
+class JobFiles(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def refined(self, job):
+        """Leave the files a finished refinement has in its work folder."""
+        work = job / "refined/work"
+        for name in ("init", "tri0", "ba0", "aligned"):
+            (work / name).mkdir(parents=True)
+            (work / name / "points3D.bin").write_bytes(b"model")
+        (work / "logs").mkdir()  # The external script keeps its logs in a folder.
+        for name in ("database.db", "database.db-wal", "timing.json", "pairs.json", "pairs.txt", "ba_0.log"):
+            (work / name).write_bytes(b"data")
+        return work
+
+    def names(self, folder):
+        return sorted(p.name for p in folder.iterdir())
+
+    def interrupted(self, name):
+        """A job as Studio leaves it when the process ends during matching."""
+        job = self.root / name
+        work = self.refined(job)
+        for scratch in ("tmpab12_xyz/matching", ".bridge-ab12_xyz/frames"):
+            (job / scratch).mkdir(parents=True)
+            (job / scratch / "view_000001.png").write_bytes(b"image")
+        (job / "tmp-notes").mkdir()
+        (job / "model.log").write_bytes(b"log")
+        return job, work
+
+    def test_only_a_validated_refinement_drops_its_database_and_models(self):
+        source = self.root / "capture"
+        source.mkdir()
+        for outcome in ("done", "invalid", "failed"):
+            def export(*args, **kwargs):
+                self.refined(args[2])
+                if outcome == "failed":
+                    raise RuntimeError("COLMAP failed")
+                return model(args[2] / "refined/dataset") if outcome == "done" else source
+
+            with (self.subTest(outcome=outcome), patch.object(bridge, "inspect", return_value={"route": "photos"}),
+                  patch.object(jobs, "export_dataset", side_effect=export)):
+                workspace = self.root / outcome
+                args = ("photos", str(source), str(workspace), "loopmap", 2, 3, threading.Event(), Mock())
+                if outcome == "done":
+                    jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                else:
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                job, = workspace.iterdir()
+                kept = {"ba_0.log", "logs", "pairs.json", "pairs.txt", "timing.json"}
+                found = set(self.names(job / "refined/work"))
+                self.assertEqual(found == kept, outcome == "done")
+                self.assertLessEqual(kept, found)
+                self.assertFalse((job / job_files.ACTIVE).exists())
+
+    def test_panorama_files_outlive_the_worker_and_rejected_corrections(self):
+        native = importlib.import_module(package.__name__ + ".worker.native_refine")
+        for accepted in (True, False):
+            job = self.root / str(accepted)
+            source = model(job / "dataset")
+
+            def refine(*args, **kwargs):
+                return self.refined(job) / "aligned"
+
+            def check(command, log, cancel, status):
+                # The panorama worker reads the aligned model after refine() returns.
+                aligned = Path(command[command.index("--aligned") + 1])
+                self.assertTrue((aligned / "points3D.bin").is_file())
+                scratch = Path(command[4])
+                calibration = dict(accepted=accepted, reason="large_correction", updated=1, views=1)
+                (scratch / "fusion.json").write_text(json.dumps(dict(enhanced=accepted, calibration=calibration)))
+                if accepted:
+                    model(scratch / "dataset")
+
+            with (self.subTest(accepted=accepted), patch.object(native, "refine", side_effect=refine),
+                  patch.object(jobs, "_prior_skip_reason", return_value=None),
+                  patch.object(jobs, "run_command", side_effect=check),
+                  patch.object(jobs, "check_views", return_value=dict(views=1))):
+                (source / "captures.json").write_text(json.dumps(dict(views=[1])))
+                result = jobs._enhance_panorama((["python", "-I", "worker"], None, "helper"), source, job,
+                                                Mock(), threading.Event(), Mock(), engine="loopmap")
+                self.assertEqual(result.name, "enhanced" if accepted else "dataset")
+                self.assertEqual((job / "refined/work/database.db").exists(), not accepted)
+                self.assertEqual((job / "refined/work/aligned").exists(), not accepted)
+                self.assertTrue((job / "refined/work/timing.json").is_file())
+
+    def test_next_run_cleans_interrupted_jobs_only(self):
+        stopped, work = self.interrupted("stopped")
+        (stopped / job_files.ACTIVE).touch()
+        running, _ = self.interrupted("running")
+        unknown, _ = self.interrupted("unknown")
+        cache = self.root / ".capture-bridge-cache"
+        cache.mkdir()
+        for name, age in (("old.partial", 7200), ("new.partial", 0), ("batch.npz", 7200)):
+            (cache / name).touch()
+            when = (cache / name).stat().st_mtime - age
+            os.utime(cache / name, (when, when))
+        before = self.names(unknown)
+        with job_files.active(running):
+            job_files.remove_interrupted(self.root)
+            self.assertEqual(self.names(running), sorted([*before, job_files.ACTIVE]))
+            self.assertTrue((running / "refined/work/database.db").exists())
+        self.assertEqual(self.names(running), before)
+        self.assertEqual(self.names(unknown), before)
+        self.assertEqual(self.names(stopped), ["model.log", "refined", "tmp-notes"])
+        self.assertEqual(self.names(work), ["ba_0.log", "logs", "pairs.json", "pairs.txt", "timing.json"])
+        self.assertEqual(self.names(cache), ["batch.npz", "new.partial"])
+
+    def test_a_killed_process_releases_its_job(self):
+        job, work = self.interrupted("job")
+        code = ("import importlib.util, pathlib, sys, time\n"
+                "spec = importlib.util.spec_from_file_location('job_files', sys.argv[1])\n"
+                "job_files = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(job_files)\n"
+                "with job_files.active(pathlib.Path(sys.argv[2])):\n"
+                "    print('ready', flush=True)\n"
+                "    time.sleep(60)\n")
+        with subprocess.Popen([sys.executable, "-c", code, job_files.__file__, str(job)],
+                              stdout=subprocess.PIPE, text=True) as studio:
+            try:
+                self.assertEqual(studio.stdout.readline().strip(), "ready")
+                job_files.remove_interrupted(self.root)
+                self.assertTrue((work / "database.db").exists())
+            finally:
+                studio.kill()
+        self.assertTrue((job / job_files.ACTIVE).exists())
+        job_files.remove_interrupted(self.root)
+        self.assertFalse((work / "database.db").exists())
+        self.assertEqual(self.names(job), ["model.log", "refined", "tmp-notes"])
+
+    def test_unsupported_locks_never_mark_a_job_as_interrupted(self):
+        job, _ = self.interrupted("job")
+        before = self.names(job)
+        with patch.object(job_files, "_lock", side_effect=OSError("No locks available")):
+            with job_files.active(job):
+                self.assertFalse((job / job_files.ACTIVE).exists())
+                job_files.remove_interrupted(self.root)
+        self.assertEqual(self.names(job), before)
 
 
 class StudioImports(unittest.TestCase):
