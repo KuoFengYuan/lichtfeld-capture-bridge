@@ -431,7 +431,8 @@ class ProcessTests(unittest.TestCase):
 
         def launch(*args, **kwargs):
             child = popen(*args, **kwargs)
-            spawned.append(child)
+            if args[0][0] != "taskkill":
+                spawned.append(child)
             return child
 
         with (tempfile.TemporaryDirectory() as tmp, patch.object(commands.subprocess, "Popen", side_effect=launch),
@@ -453,7 +454,8 @@ class ProcessTests(unittest.TestCase):
         popen = subprocess.Popen
         def launch(*args, **kwargs):
             proc = popen(*args, **kwargs)
-            created.append(proc)
+            if args[0][0] != "taskkill":
+                created.append(proc)
             if len(created) == 2:
                 cancel.set()
             return proc

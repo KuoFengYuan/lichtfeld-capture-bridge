@@ -19,6 +19,18 @@ def read_progress(stream, status):
             status(line.decode("utf-8", errors="replace").strip().split(" ", 2)[-1])
 
 
+def _end_windows_tree(proc):
+    # terminate() ends only the direct process. With COLMAP.bat that is cmd.exe, not COLMAP.
+    try:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    # Still end the direct process if taskkill is unavailable or fails.
+    proc.terminate()
+
+
 def _stop(proc):
     if proc.poll() is not None:
         return
@@ -27,7 +39,7 @@ def _stop(proc):
             # A refinement command can own a COLMAP subprocess.
             os.killpg(proc.pid, signal.SIGTERM)
         else:
-            proc.terminate()
+            _end_windows_tree(proc)
         proc.wait(timeout=4)
     except subprocess.TimeoutExpired:
         if os.name == "posix":
