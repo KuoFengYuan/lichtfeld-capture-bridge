@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import ast
 import hashlib
 import importlib
 import io
@@ -22,6 +23,24 @@ jobs = importlib.import_module(package.__name__ + ".reconstruction")
 models = importlib.import_module(package.__name__ + ".models")
 providers = importlib.import_module(package.__name__ + ".providers")
 workflow = importlib.import_module(package.__name__ + ".workflow")
+
+
+def studio_modules():
+    """Follow relative imports from the plugin entry, including those deferred inside functions."""
+    root = Path(__file__).resolve().parents[1]
+    found, pending = set(), [("__init__",)]
+    while pending:
+        name = pending.pop()
+        path = root.joinpath(*name).with_suffix(".py")
+        if name in found or not path.is_file():
+            continue
+        found.add(name)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level:
+                target = tuple(filter(None, (*name[:len(name) - node.level], *(node.module or "").split("."))))
+                # Either form can name a module: from .worker import planning, from .worker.planning import x.
+                pending += [target, *((*target, alias.name) for alias in node.names)]
+    return sorted(".".join(name) for name in found - {("__init__",)})
 
 
 def model(root, ext="bin"):
@@ -451,6 +470,24 @@ class Inputs(unittest.TestCase):
                              threading.Event(), Mock(), acknowledged=True)
         self.assertEqual(export.call_args.args[1], source)
         self.assertEqual(export.call_args.args[3], "panorama")
+
+
+class StudioImports(unittest.TestCase):
+    def test_studio_modules_load_without_the_model_environment(self):
+        names = studio_modules()
+        # The panel, the supervisor and the worker files shared with Studio must all be covered.
+        for name in ("panels.main_panel", "reconstruction", "worker.checkpoints", "worker.image_io",
+                     "worker.native_refine", "worker.planning"):
+            self.assertIn(name, names)
+        isolated = ModuleType("studio_import_test")
+        isolated.__path__ = package.__path__
+        # None makes a later import statement raise ModuleNotFoundError, even if a test already loaded it.
+        blocked = dict.fromkeys(("numpy", "scipy", "cv2", "PIL", "torch", "pycolmap"))
+        with patch.dict(sys.modules, {**blocked, "lichtfeld": Mock(), isolated.__name__: isolated}):
+            sys.modules["lichtfeld"].ui.Panel = object
+            for name in names:
+                with self.subTest(module=name):
+                    importlib.import_module(f"{isolated.__name__}.{name}")
 
 
 class Providers(unittest.TestCase):

@@ -298,7 +298,6 @@ _ZH_TW = {
     "Tracking cameras and building a sparse map": "正在追蹤相機並建立稀疏地圖",
     "Verifying local model weights": "正在驗證本機模型權重",
     "Preparing capture groups": "正在按拍攝時間整理影像",
-    "Predicting cameras and depth locally": "正在本機估算相機姿態與深度",
     "Cancelled": "已取消",
     "COLMAP dataset prepared. Import into an empty project.": "已備妥 COLMAP 資料集。請匯入空白專案。",
     "Waiting for Studio to load the training images": "等待 Studio 載入訓練影像",
