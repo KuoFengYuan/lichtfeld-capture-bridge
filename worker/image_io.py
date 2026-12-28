@@ -1,8 +1,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Bounded output for ordered model views and refinement images."""
+"""Bounded input and output for ordered model views and refinement images."""
 
+from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import os
+
+
+def read_images(load, items):
+    """Load up to four images at once. Yield in input order, so the first bad image is reported first."""
+    workers = min(4, os.cpu_count() or 1)
+    pending = deque()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for item in items:
+            pending.append(pool.submit(load, item))
+            # Every pending load has a thread. An error or early close never waits for a backlog.
+            if len(pending) == workers:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
 
 
 def write_images(save, tasks, total):

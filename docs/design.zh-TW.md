@@ -51,7 +51,7 @@
 
 ### 模型直接精修
 
-**LoopMap** 和 **VGGT-Omega** 可把模型預測的 COLMAP 資料直接交給 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 與 COLMAP，無須外部姿態、點雲或 SLAM。至少使用三張重疊全景，原圖解析度足夠時，[配對程式](../worker/native_refine.py)會重投影至最高 768 px 用於 SIFT。訓練與配對影像會先指定視角編號，再用[最多四個執行緒](../worker/image_io.py)寫入 PNG。
+**LoopMap** 和 **VGGT-Omega** 可把模型預測的 COLMAP 資料直接交給 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 與 COLMAP，無須外部姿態、點雲或 SLAM。至少使用三張重疊全景，原圖解析度足夠時，[配對程式](../worker/native_refine.py)會重投影至最高 768 px 用於 SIFT。讀取與縮放輸入影像、寫入訓練與配對用的 PNG，各使用[最多四個執行緒](../worker/image_io.py)，視角維持拍攝順序。
 
 [全景檢查](../worker/rig.py)會依 `captures.json` 和工作設定核對名稱、順序、投影與各時間點的六或八個姿態。下方的[姿態篩選](../worker/prior.py)要求全程至少 60% 視角合格，修正量中位數不得超過 1.5° 或步長中位數的 20%。修正後保留原始 PINHOLE 影像、內參與模型點雲。COLMAP 執行一輪三角化與束調整。新增點只用來求解姿態，原始深度圖仍與原相機一起留在 `dataset/`。若特徵觀測不足或無法對齊，程式會保留原始匯出，在 `fusion.json` 記錄原因。`eligible` 記錄合格視角數。只要有合格視角，`median_degrees` 會記錄旋轉角度中位數，`median_step_fraction` 則記錄位移中位數相對於步長中位數的比例。
 
@@ -302,6 +302,8 @@ Linux x86-64、RTX 5070、Studio `2de8f4f49`、Python 3.12、PyTorch 2.9.1+cu128
 5,328 對影像中有 4,758 對各保留至少 20 個通過幾何驗證的匹配。三輪束調整的代價都下降，但均達迭代上限。精修後合併 241,229 個 SfM 點與 159,461 個 LoopMap 點。另一組 RoMa 實驗固定 LoopMap 相機姿態，新增 84,321 個點。
 
 **高解析備圖實測** · 同機[依序備圖](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/8d8bafce071ac00b93bf3fc98b00dec12d39bc9f/worker/native_refine.py#L143-L159)需 84.15 秒，四個執行緒需 **25.57 秒**，速度為原本的 3.29 倍。兩組輸出的 881 張 1536 × 1152 PNG 逐位元組一致。使用 Python 3.12.13、Pillow 13.0.0，先依序再平行，各量測一次完整備圖程序。磁碟快取可能影響結果，上表總耗時保留原始依序備圖紀錄。
+
+**模型輸入實測** · 在同一台機器上比較[依序讀取](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/ea5490f64f21d20bc6fc4a6886d40bde748422d0/worker/geometry.py#L61-L101)與最多四個執行緒。881 張照片縮放至 384 px，從 19.5 秒降至 **9.9 秒**。[MAX2 錄影](#loopmap-360-實測)取樣的 348 張全景，各投影成六個 384 px 視角，從 13.4 秒降至 **6.3 秒**，寫入 768 px 配對影像則從 27.2 秒降至 **15.6 秒**。所有輸出逐位元組一致，記憶體峰值增加 110–330 MiB。檔案已在磁碟快取中，每種設定各完整執行一次，使用 Python 3.12.13、Pillow 13.0.0 和 OpenCV 4.11.0。本頁的重建耗時均為修改前的紀錄。
 
 ### 保留 111 個視角驗證
 

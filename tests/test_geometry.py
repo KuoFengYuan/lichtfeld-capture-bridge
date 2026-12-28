@@ -4,6 +4,7 @@
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +16,7 @@ try:
 except ModuleNotFoundError:
     np = None
 else:
-    from worker import enhance, geometry, native_refine, predict
+    from worker import enhance, geometry, image_io, native_refine, predict
 
 
 @unittest.skipIf(np is None, "Requires the isolated model environment")
@@ -59,6 +60,79 @@ class Projection(unittest.TestCase):
             np.testing.assert_array_equal(mapped, expected)
             np.testing.assert_array_equal(mapped[:, 0, 0, 0], [0, 40, 80])
             del mapped
+
+    def test_images_load_in_parallel_but_arrive_in_order_with_a_bounded_window(self):
+        started, taken, lock = [], [], threading.Lock()
+        second = threading.Event()
+
+        def load(i):
+            with lock:
+                started.append(i)
+                # Never run more than four images ahead of the caller.
+                self.assertLessEqual(len(started) - len(taken), 4)
+            if i == 1:
+                second.set()
+            elif i == 0:
+                # The first load can finish only if another one runs beside it.
+                self.assertTrue(second.wait(5))
+            return i
+
+        with patch.object(image_io.os, "cpu_count", return_value=8):
+            for i in image_io.read_images(load, range(20)):
+                taken.append(i)
+        self.assertEqual(taken, list(range(20)))
+        self.assertEqual(list(image_io.read_images(load, [])), [])
+
+    def test_the_first_bad_image_wins_and_later_loads_stop(self):
+        later, started = threading.Event(), []
+
+        def load(i):
+            started.append(i)
+            if i == 3:
+                later.set()
+                raise OSError("image 3")
+            if i == 2:
+                # Image 3 has already failed, but image 2 comes first in the capture.
+                self.assertTrue(later.wait(5))
+                raise ValueError("image 2")
+            return i
+
+        taken = []
+        with patch.object(image_io.os, "cpu_count", return_value=8), self.assertRaisesRegex(ValueError, "image 2"):
+            for i in image_io.read_images(load, range(100)):
+                taken.append(i)
+        self.assertEqual(taken, [0, 1])
+        self.assertLessEqual(len(started), 6)
+
+    def test_damaged_photo_stops_preparation_after_the_good_ones(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / f"{i}.png" for i in range(9)]
+            for path in paths:
+                Image.new("RGB", (64, 32)).save(path)
+            paths[5].write_bytes(paths[5].read_bytes()[:40])
+            for layout, count in (("perspective", 1), ("cube", 6)):
+                with self.subTest(layout=layout):
+                    events = []
+                    with self.assertRaises(OSError):
+                        geometry.prepare(paths, layout, 16, events.append)
+                    self.assertEqual(events, [f"Preparing model images · {i * count} / {9 * count}"
+                                              for i in range(1, 6)])
+
+    def test_panoramas_of_different_sizes_match_separate_projection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = []
+            noise = np.random.default_rng(1)
+            for i, height in enumerate((32, 32, 48, 32, 64, 48, 48, 32)):
+                paths.append(Path(folder) / f"{i}.png")
+                Image.fromarray(noise.integers(0, 255, (height, 2 * height, 3), np.uint8)).save(paths[-1])
+            rig = geometry.faces("lens", 16)
+            together = list(geometry.project_faces(paths, rig))
+            separate = [face for path in paths for face in geometry.project_faces([path], rig)]
+            self.assertEqual(len(together), len(paths) * len(rig))
+            np.testing.assert_array_equal(together, separate)
+            Image.new("RGB", (40, 30)).save(paths[2])
+            with self.assertRaisesRegex(ValueError, "2:1"):
+                list(geometry.project_faces(paths, rig))
 
     def test_only_compare_adjacent_matching_faces(self):
         views = [dict(capture_id=t, yaw=y, image=f"{t}-{y}") for t in (1, 3, 4) for y in (0, 90)]
