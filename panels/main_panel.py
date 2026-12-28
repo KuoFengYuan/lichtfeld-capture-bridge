@@ -27,7 +27,7 @@ MODEL_STEPS = (
     ("Starting local worker",),
     ("Preparing model images",),
     ("Checking GPU memory", "GPU"),
-    ("Loading model on GPU", "Predicting cameras and depth locally", "LoopMap refinement", "VGGT-Omega inference",
+    ("Loading model on GPU", "LoopMap refinement", "VGGT-Omega inference",
      "LoopMap batch", "VGGT-Omega batch", "Aligning batches", "Retrying smaller batches",
      "Processing section", "Reusing batch", "Retrying alignment", "Checking image overlap"),
     ("Exporting COLMAP dataset", "Saved images and depth maps", "Checking model output"),

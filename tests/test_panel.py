@@ -3,6 +3,7 @@
 
 import ast
 from importlib.util import module_from_spec, spec_from_file_location
+from itertools import product
 from pathlib import Path
 from string import Formatter
 import sys
@@ -12,6 +13,63 @@ from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+UNKNOWN = "\0"
+
+
+def syntax(name):
+    return ast.parse((ROOT / name).read_text(encoding="utf-8"))
+
+
+def texts(node, names):
+    """Expand a message to its constant choices. UNKNOWN stands for values known only at run time."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, ast.IfExp):
+        return texts(node.body, names) | texts(node.orelse, names)
+    if isinstance(node, ast.Name) and node.id in names:
+        # Drop the name while expanding it, in case an assignment refers to itself.
+        rest = {key: value for key, value in names.items() if key != node.id}
+        return set().union(*(texts(value, rest) for value in names[node.id]))
+    if isinstance(node, ast.FormattedValue):
+        return texts(node.value, names)
+    if isinstance(node, (ast.JoinedStr, ast.BinOp)):
+        parts = node.values if isinstance(node, ast.JoinedStr) else (node.left, node.right)
+        return {"".join(row) for row in product(*(texts(part, names) for part in parts))}
+    return {UNKNOWN}
+
+
+def reported_titles(name):
+    """Collect the fixed titles that one source file passes to a progress callback."""
+    calls = [node for node in ast.walk(syntax(name)) if isinstance(node, ast.Call)]
+    names = {}
+    for node in ast.walk(syntax(name)):
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            names.setdefault(node.targets[0].id, []).append(node.value)
+    for call in calls:
+        for keyword in call.keywords:
+            if keyword.arg in ("label", "title"):
+                names.setdefault(keyword.arg, []).append(keyword.value)
+    titles = set()
+    for call in calls:
+        function = getattr(call.func, "id", getattr(call.func, "attr", ""))
+        if call.args and function in ("status", "report", "print", "progress", "track_items", "_progress_pairs"):
+            for text in texts(call.args[0], names):
+                if function == "print":
+                    # Worker lines carry a prefix and a time, see commands.read_progress.
+                    if not text.startswith("[bridge] "):
+                        continue
+                    text = text.split(" ", 2)[-1]
+                titles.add(text.partition(" · ")[0])
+    return {title for title in titles if title and UNKNOWN not in title}
+
+
+def compared_titles(name):
+    """Collect the titles that one source file tests with title == ... or title in (...)."""
+    found = set()
+    for node in ast.walk(syntax(name)):
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "title":
+            found.update(leaf.value for leaf in ast.walk(node.comparators[0]) if isinstance(leaf, ast.Constant))
+    return found
 
 
 class PanelTests(unittest.TestCase):
@@ -746,6 +804,35 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(view.model_step("RoMa matching"), (10, 11))
         view.engine = "studio"
         self.assertIsNone(view.model_step("Refining poses"))
+
+    def test_progress_titles_match_between_workers_workflow_panel_and_translations(self):
+        """Titles are the only link between a stage and its display. Renaming one side must fail here."""
+        panel, localization = self.plugin.panels.main_panel, self.plugin.panels.localization
+        sources = [path.relative_to(ROOT).as_posix() for path in (*ROOT.glob("*.py"), *ROOT.glob("worker/*.py"))]
+        reported = {name: reported_titles(name) for name in sources}
+        reported["slam_progress.py"].update(self.plugin.slam_progress.SlamProgress.STAGES.values())
+        produced = set().union(*reported.values())
+        model_steps = {title for step in (*panel.MODEL_STEPS, panel.FINAL_STEP) for title in step}
+        refine_steps = {title for steps in panel.ENHANCEMENT_STEPS.values() for step in steps for title in step}
+
+        # Every title the panel looks for must still be reported by some stage.
+        for consumer, titles in (("MODEL_STEPS", model_steps), ("ENHANCEMENT_STEPS", refine_steps),
+                                 ("workflow.py", compared_titles("workflow.py")),
+                                 ("panels/summary.py", compared_titles("panels/summary.py"))):
+            with self.subTest(consumer=consumer):
+                self.assertTrue(titles)
+                self.assertEqual(titles - produced, set())
+
+        # A title from the model route without a step would clear the job bar while that stage runs.
+        errors = {"Not enough GPU memory to load the model."}
+        for name in ("models.py", "bridge.py", "worker/predict.py", "worker/geometry.py", "worker/sequence.py",
+                     "worker/batching.py", "worker/native_refine.py", "worker/enhance.py", "worker/panorama.py"):
+            with self.subTest(producer=name):
+                self.assertTrue(reported[name])
+                self.assertEqual(reported[name] - model_steps - refine_steps - errors, set())
+
+        tr = localization.translator("zh-TW")
+        self.assertEqual({title for title in produced if tr(title) == title}, {"GPU"})
 
     def test_live_activity_and_cleanup(self):
         self.plugin.on_load()
