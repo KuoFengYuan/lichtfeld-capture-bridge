@@ -314,7 +314,7 @@ def project_for_matching(job, destination):
     def save(pixels, path):
         Image.fromarray(pixels).save(path, compress_level=1)
 
-    # Keep reprojection and view IDs in capture order. Only PNG writes overlap.
+    # View IDs follow capture order. Reprojection and PNG writes each overlap on up to four threads.
     tasks = ((pixels, destination / f"view_{i:06d}.png")
              for i, pixels in enumerate(project_faces(paths, rig), 1))
     last = 0

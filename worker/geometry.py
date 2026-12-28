@@ -2,12 +2,16 @@
 """Projection and geometry for the offline worker. OpenCV axes, COLMAP pixel centers."""
 
 from dataclasses import dataclass
+from functools import lru_cache
+from itertools import chain
+from threading import Lock
 
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
 from scipy.spatial.transform import Rotation
 
+from .image_io import read_images
 from .sequence import array
 
 EDGE = 512
@@ -58,23 +62,34 @@ def sampling_grid(face, width, height):
     return cv2.convertMaps(u, np.clip(v, 0, height - 1), cv2.CV_16SC2)
 
 
+def _read_photo(path):
+    with Image.open(path) as file:
+        return ImageOps.exif_transpose(file).convert("RGB")
+
+
 def project_faces(paths, rig):
-    """Yield one RGB face at a time, reusing ray grids for equal-size inputs."""
-    size = None
+    """Yield one RGB face at a time in capture order, reusing ray grids for equal-size inputs."""
     edge = rig[0].size
-    for path in paths:
-        with Image.open(path) as file:
-            photo = ImageOps.exif_transpose(file).convert("RGB")
+    lock = Lock()
+
+    @lru_cache(maxsize=1)
+    def sampling_grids(width, height):
+        return [sampling_grid(face, width, height) for face in rig]
+
+    def project(path):
+        photo = _read_photo(path)
         w, h = photo.size
         if w != 2 * h or w >= 32767:
             raise ValueError("Expected a 2:1 panorama narrower than 32767 px.")
-        if size != photo.size:
-            grids = [sampling_grid(face, w, h) for face in rig]
-            size = photo.size
+        with lock:
+            # Build the grids once instead of once per thread.
+            grids = sampling_grids(w, h)
         pixels = np.asarray(photo)
-        for grid in grids:
-            tile = cv2.remap(pixels, *grid, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
-            yield cv2.resize(tile, (edge, edge), interpolation=cv2.INTER_AREA)
+        tiles = (cv2.remap(pixels, *grid, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP) for grid in grids)
+        return [cv2.resize(tile, (edge, edge), interpolation=cv2.INTER_AREA) for tile in tiles]
+
+    for tiles in read_images(project, paths):
+        yield from tiles
 
 
 def prepare(paths, layout, edge=EDGE, report=None, *, scratch=None):
@@ -89,15 +104,19 @@ def prepare(paths, layout, edge=EDGE, report=None, *, scratch=None):
             if report and index % len(rig) == 0:
                 report(f"Preparing model images · {index} / {count}")
         return views, rig
-    for index, path in enumerate(paths):
-        with Image.open(path) as file:
-            photo = ImageOps.exif_transpose(file).convert("RGB")
-        if index == 0:
-            size = tuple(max(16, round(edge * n / max(photo.size) / 16) * 16) for n in photo.size)
-            views = array((len(paths), size[1], size[0], 3), np.uint8, scratch)
-        views[index] = np.asarray(ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS))
+
+    def fit(photo):
+        return np.asarray(ImageOps.fit(photo, size, method=Image.Resampling.LANCZOS))
+
+    # The first photo sets the size of every view.
+    first = _read_photo(paths[0])
+    size = tuple(max(16, round(edge * n / max(first.size) / 16) * 16) for n in first.size)
+    views = array((len(paths), size[1], size[0], 3), np.uint8, scratch)
+    images = chain([fit(first)], read_images(lambda path: fit(_read_photo(path)), paths[1:]))
+    for index, image in enumerate(images, 1):
+        views[index - 1] = image
         if report:
-            report(f"Preparing model images · {index + 1} / {len(paths)}")
+            report(f"Preparing model images · {index} / {len(paths)}")
     return views, rig
 
 
