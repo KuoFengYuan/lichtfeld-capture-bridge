@@ -55,7 +55,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 1. **Export stitched photos** from your camera’s app. They must be upright, twice as wide as high (2:1) and numbered in capture order. Move between shots.
 2. **Choose the folder.** Set **Source → 360 photos**, then click **Browse**.
-3. **Set Engine → LoopMap.** The default, Studio SLAM, joins the photos into a video first, so use it only for photos taken close together.
+3. **Set Engine → LoopMap.** It uses every photo. The default, Studio SLAM, treats the photos as a video and keeps only some of them.
 4. **Keep Range → All photos.** Each photo becomes six views, so 100 photos give 600 views.
 5. **Set Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**. Training then uses images cut from your original photos, up to 1,104 px per view.
 6. **[Reconstruct and train](#reconstruct-and-train).**
