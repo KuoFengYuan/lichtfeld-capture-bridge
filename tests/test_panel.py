@@ -120,10 +120,10 @@ class PanelTests(unittest.TestCase):
             self.assertTrue(view._header["show_actions"])
             self.assertFalse(view._header["can_build"])
             ui.slider_int.assert_not_called()
-            self.assertEqual(view._header["caption"], "全部照片 · 自動分批" if lang == "zh"
-                             else "All photos · Automatic batching")
+            self.assertEqual(view._header["caption"], "全部照片 · 姿態精修" if lang == "zh"
+                             else "All photos · Pose refinement")
         self.lf.ui.get_current_language.return_value = "en"
-        view.engine = "omega"
+        view.engine, view.enhancement = "omega", "none"
         ui.reset_mock()
         view.draw(ui)
         ui.slider_int.assert_not_called()
@@ -150,7 +150,7 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual((sampling.start, sampling.end, sampling.fps), (0, 0, 2))
                     options = ["Full video", "Time range", "Frame limit"] if video else ["All photos", "Frame limit"]
                     ui.combo.assert_any_call("Range", 0, options)
-                    ui.combo.assert_any_call("Enhancement", 0, ["Off", "Pose refinement", "RoMa v2 seeds"])
+                    ui.combo.assert_any_call("Enhancement", 1, ["Off", "Pose refinement", "RoMa v2 seeds"])
                     self.assertEqual(ui.slider_int.called, video)
                     view.video_range, view.photo_range = 2, 1
                     ui.input_int.side_effect = lambda label, value: (True, 1200 if label != "Start (s)" else 3)
@@ -328,7 +328,7 @@ class PanelTests(unittest.TestCase):
             self.lf.ui.get_current_language.return_value = language
 
             def step(section, *, warning=False, can_build=False):
-                view._setup = None, 0, ()
+                view._setup = None, 0, ((), False)
                 view._pending = "build"
                 view.controls(ui, flow, tr)
                 view.update_summary(flow, tr)
@@ -352,7 +352,7 @@ class PanelTests(unittest.TestCase):
                 view.source = "/photos"
                 self.missing.return_value = ("python", "loopmap")
                 self.assertEqual(step("local-models", warning=True), install)
-                self.missing.assert_called_with("photos", "loopmap", "refine", "", "/photos")
+                self.missing.assert_any_call("photos", "loopmap", "refine", "", "/photos")
                 self.missing.return_value = ()
                 self.assertIn(terms, step("research-models"))
                 view.confirmed["loopmap"] = True
@@ -363,6 +363,48 @@ class PanelTests(unittest.TestCase):
                     getattr(self.lf, name).return_value = False
                 self.assertEqual(step("", can_build=True), "")
 
+    def test_pose_refinement_is_the_default_until_it_is_turned_off(self):
+        view, ui = self.plugin.CapturePanel(), self.form()
+        chosen = []
+        ui.combo.side_effect = lambda label, index, items: (True, chosen[-1]) if label == "Source" else (False, index)
+
+        def switch(mode):
+            chosen.append(mode)
+            view.source_fields(ui, str)
+            return view.enhancement, view.panorama_option(self.plugin.panels.main_panel.SOURCES[mode])
+
+        self.assertEqual(view.enhancement, "refine")
+        self.assertEqual(switch(2), ("refine", "prior"))
+        self.assertEqual(switch(3), ("refine", "prior"))
+        view.enhancement, view.panorama_method, view.add_depth = "roma", "rig", True
+        self.assertEqual(switch(2), ("refine", "prior"))
+        view.enhancement = view.panorama_method = "none"
+        self.assertEqual(switch(3), ("none", "none"))
+        self.assertEqual(switch(0), ("none", "none"))
+
+    def test_missing_refinement_tools_offer_a_way_to_continue(self):
+        localization = self.plugin.panels.localization
+        flow, ui = self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        tools = {"refine": ("colmap", "refine"), "prior": ("python", "colmap", "refine"), "none": ()}
+        self.missing.side_effect = lambda mode, engine, enhancement, *rest: tools[enhancement]
+        for language, mode, engine, reason in (
+                ("en", 0, "loopmap", "Install first · COLMAP, prior-pose-refine. Or set Enhancement to Off."),
+                ("zh", 3, "studio", "請先安裝 · 模型環境、COLMAP、prior-pose-refine。也可以將重建強化設為關閉。")):
+            with self.subTest(language=language):
+                view, tr = self.plugin.CapturePanel(), localization.translator(language)
+                view.mode, view.engine, view.source, view._pending = mode, engine, "/input", "build"
+                view.confirmed["loopmap"] = True
+                view.controls(ui, flow, tr)
+                self.assertEqual((view._actions["reason"], view._actions["can_build"]), (reason, False))
+                flow.prepare.assert_not_called()
+                view.enhancement = view.panorama_method = "none"
+                view._pending = "build"
+                view.controls(ui, flow, tr)
+                self.assertTrue(view._actions["can_build"])
+                self.assertEqual(flow.prepare.call_args.kwargs["enhancement"], "none")
+                flow.prepare.reset_mock()
+
     def test_setup_is_checked_again_after_a_change_or_two_seconds(self):
         view = self.plugin.CapturePanel()
         view.source = "/photos"
@@ -370,13 +412,14 @@ class PanelTests(unittest.TestCase):
         with patch.object(clock, "monotonic", return_value=100) as now:
             self.missing.return_value = ("colmap",)
             for _ in range(3):
-                self.assertEqual(view.missing("photos", "refine", "loopmap"), ("colmap",))
-            self.missing.assert_called_once()
-            view.missing("photos", "none", "loopmap")
+                self.assertEqual(view.missing("photos", "refine", "loopmap"), (("colmap",), False))
+            # Once with the enhancement and once without it.
             self.assertEqual(self.missing.call_count, 2)
+            view.missing("photos", "none", "loopmap")
+            self.assertEqual(self.missing.call_count, 3)
             self.missing.return_value = ()
             now.return_value = 102
-            self.assertEqual(view.missing("photos", "none", "loopmap"), ())
+            self.assertEqual(view.missing("photos", "none", "loopmap"), ((), False))
 
     def test_guide_links_match_headings_in_both_languages(self):
         localization, panel = self.plugin.panels.localization, self.plugin.panels.main_panel
@@ -934,6 +977,7 @@ class PanelTests(unittest.TestCase):
         self.addCleanup(self.plugin.on_unload)
         flow = self.plugin.flow
         view, doc = self.plugin.CapturePanel(), Mock()
+        view.enhancement = "none"
         view.on_mount(doc)
         doc.create_data_model.return_value.bind_event.assert_called_once_with("submit", view.submit)
         handle = doc.create_data_model.return_value.get_handle.return_value

@@ -175,6 +175,7 @@ _ZH_TW = {
     "Choose a COLMAP folder with images and sparse.": "請選擇含 images 和 sparse 的 COLMAP 資料夾。",
     "Choose a folder of overlapping videos.": "請選擇影片資料夾，影片之間的視野要有重疊。",
     "Install first · {names}": "請先安裝 · {names}",
+    "Install first · {names}. Or set Enhancement to Off.": "請先安裝 · {names}。也可以將重建強化設為關閉。",
     ", ": "、",
     "model environment": "模型環境",
     "LoopMap weights": "LoopMap 權重",

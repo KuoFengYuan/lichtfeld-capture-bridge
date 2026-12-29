@@ -6,14 +6,14 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 
 Install the parts your job needs, from left to right.
 
-| Job | [Plugin](#plugin) | [Model environment](#local-models) and [weights](#local-checkpoints) | [FFmpeg](#media-tools) | For pose refinement |
+| Job | [Plugin](#plugin) | [Model environment](#local-models) and [weights](#local-checkpoints) | [FFmpeg](#media-tools) | Pose refinement (on by default) |
 | --- | --- | --- | --- | --- |
 | Photos with LoopMap or VGGT-Omega | ✓ | ✓ | – | [COLMAP](#install-colmap) and [prior-pose-refine](#pose-refinement) |
 | Video or 360° with either model | ✓ | ✓ | ✓ | [COLMAP](#install-colmap) and [prior-pose-refine](#pose-refinement) |
 | Studio SLAM | ✓ | – | ✓ | See [360° refinement](#360-refinement) |
 | Existing COLMAP dataset | ✓ | – | – | – |
 
-**Check your setup** · Open an empty Studio project, choose a source in **Capture Bridge** and set **Enhancement**. The panel lists every missing part above **Reconstruct**, and **Installation guide** opens its section on this page. Restart Studio after changing `PATH`.
+**Check your setup** · Open an empty Studio project, choose a source in **Capture Bridge** and an **Engine**. The panel lists every missing part above **Reconstruct**, and **Installation guide** opens its section on this page. Restart Studio after changing `PATH`.
 
 ### Plugin
 
@@ -100,7 +100,7 @@ For another location, choose the file under **Checkpoint** or set `CAPTURE_BRIDG
 
 ### Install COLMAP
 
-**Enhancement → Pose refinement** needs the COLMAP 4.x command-line tools. A CPU build works. Skip this for LoopMap alone or an existing dataset.
+**Enhancement → Pose refinement** needs the COLMAP 4.x command-line tools. A CPU build works. Skip this if you set **Enhancement → Off** or import an existing dataset.
 
 **Windows x64**
 
@@ -184,7 +184,7 @@ git clone https://github.com/KuoFengYuan/prior-pose-refine.git "$HOME/.local/sha
 git -C "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine" checkout --detach b4529a7ef6870d70ff111ccb4b1462b659343f3c
 ```
 
-Leave `CAPTURE_BRIDGE_REFINE` unset. In the panel, choose **Enhancement → Pose refinement**. Use at least three overlapping photos or video frames from one lens, or follow the [360° instructions](#360-refinement).
+Leave `CAPTURE_BRIDGE_REFINE` unset. The panel starts with **Enhancement → Pose refinement**. Use at least three overlapping photos or video frames from one lens, or follow the [360° instructions](#360-refinement).
 
 Regular photos and video may use OPENCV cameras. If prompted, click **Enable Undistort** in Capture Bridge, review the updated schedule and click **Start training**. To use another supported correction, open Studio’s Training panel. The bridge respects an existing Undistort or GUT selection. Panoramas keep their PINHOLE projection. See `refined/work/` for pair counts and timings.
 
@@ -251,7 +251,7 @@ For a long recording, choose **Studio SLAM** and keep **Full video**. The tracke
 
 ### 360° refinement
 
-Choose **360 photos** or **360 video**, then **Enhancement → Pose refinement**. Use overlapping images with camera movement. Original INSV, **Live tracking** and **Review masks** use Studio’s own workflow.
+Choose **360 photos** or **360 video**, then keep **Enhancement → Pose refinement**. Use overlapping images with camera movement. Original INSV, **Live tracking** and **Review masks** use Studio’s own workflow.
 
 **LoopMap or VGGT-Omega** · Use at least three panoramas. The model predicts the path from images. [prior-pose-refine](#pose-refinement) and COLMAP adjust the poses directly, keeping the model’s original points. COLMAP runs one round of triangulation and bundle adjustment. Training then uses images cut again from your original panoramas, up to 1,104 px per face instead of the model’s 384 px. This path runs without SLAM.
 
@@ -259,9 +259,9 @@ Choose **360 photos** or **360 video**, then **Enhancement → Pose refinement**
 
 | Option | When to use it | Requirements |
 | --- | --- | --- |
-| **Off** (default) | Check tracking and coverage first | No extra packages |
+| **Off** | Check tracking and coverage first | No extra packages |
 | **Face alignment** | Correct fixed offsets across the six faces along the SLAM path | CPU and the Python environment below |
-| **Pose refinement** | Adjust individual views using feature observations and add SfM points | Same environment, [COLMAP](setup.md#install-colmap) and the [prior-pose-refine helper](setup.md#pose-refinement) |
+| **Pose refinement** (default) | Adjust individual views using feature observations and add SfM points | Same environment, [COLMAP](setup.md#install-colmap) and the [prior-pose-refine helper](setup.md#pose-refinement) |
 | **LoopMap points** | Add points verified across timestamps to either refinement | [LoopMap with CUDA](setup.md#local-models), [authorized weights](setup.md#local-checkpoints) and research confirmation |
 
 Use the Python 3.12 environment above. Studio SLAM refinement works without PyTorch or Meta weights when **LoopMap points** is off. Leave `CAPTURE_BRIDGE_REFINE` unset for all 360° refinement.
@@ -326,7 +326,7 @@ Read `slam.json` for separate media preparation and SLAM export times. Panoramas
 
 ### Enhancements
 
-Keep **Off** for a preview. For regular photos and video, native [pose refinement](#pose-refinement) merges the original and SfM points. See [360° refinement](#360-refinement) for panoramas.
+Pose refinement is the default. Choose **Off** for a quick preview. For regular photos and video, native [pose refinement](#pose-refinement) merges the original and SfM points. See [360° refinement](#360-refinement) for panoramas.
 
 360° refinement, RoMa and the external script need [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1). If your model environment lacks it, run `python -m pip install pycolmap==4.1.1`.
 

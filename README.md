@@ -20,7 +20,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 1. **Prepare a folder of photos** from one lens, numbered in capture order. Neighboring photos should overlap and be taken from different positions.
 2. **Choose the folder.** Set **Source → Photos**, then click **Browse**.
 3. **Keep Engine → LoopMap and Range → All photos.** For a quick test, choose **Frame limit** to use the first N photos.
-4. **Set Enhancement → Pose refinement** for sharper results. It needs at least three photos.
+4. **Keep Enhancement → Pose refinement** for sharper results. It needs at least three photos.
 5. **Tick Research use** after reading the [model terms](THIRD_PARTY_NOTICES.md#research-models). Leave **Checkpoint** blank if you installed the weights as described.
 6. **[Reconstruct and train](#reconstruct-and-train).**
 
@@ -39,7 +39,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 2. **Choose the file.** Set **Source → Video**, then click **Browse**.
 3. **Choose the part to use.** **Full video** takes everything. **Time range** takes the seconds you enter, and 0 for **End** means the end of the video.
 4. **Set Sample FPS.** The default takes 2 frames per second, so one minute gives about 120 views. Raise it if you moved quickly.
-5. **Set Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**.
+5. **Keep Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**.
 6. **[Reconstruct and train](#reconstruct-and-train).**
 
 </td>
@@ -57,7 +57,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 2. **Choose the folder.** Set **Source → 360 photos**, then click **Browse**.
 3. **Set Engine → LoopMap.** It uses every photo. The default, Studio SLAM, treats the photos as a video and keeps only some of them.
 4. **Keep Range → All photos.** Each photo becomes six views, so 100 photos give 600 views.
-5. **Set Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**. Training then uses images cut from your original photos, up to 1,104 px per view.
+5. **Keep Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**. Training then uses images cut from your original photos, up to 1,104 px per view.
 6. **[Reconstruct and train](#reconstruct-and-train).**
 
 </td>
@@ -74,7 +74,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 1. **Prepare one recording.** Use an original GoPro MAX2 `.360` or an upright, stitched 2:1 MP4 from any 360° camera.
 2. **Choose the file.** Set **Source → 360 video**, then click **Browse**.
 3. **Keep Engine → Studio SLAM and Range → Full video.** It tracks the whole recording and needs no model weights.
-4. **Set Enhancement → Pose refinement** to adjust the cameras after tracking.
+4. **Keep Enhancement → Pose refinement**, which adjusts the cameras after tracking.
 5. **To use LoopMap instead**, switch **Engine**, keep **Sample FPS** at 2 and tick **Research use**. Each sampled frame gives six views. **Avoid seams** hides the stitch lines of a MAX2 `.360`.
 6. **[Reconstruct and train](#reconstruct-and-train).**
 
@@ -115,7 +115,7 @@ These steps are the same for every source.
 | Sample FPS | 2 for local models | Choose 1–30 samples per second, capped at the source rate. |
 | Est. views and Batches | Automatic | Each panorama stays together. Overlap and available GPU memory affect the batch count. |
 | Avoid seams | Off | Eight MAX2 views omit parts of the sphere, including the ground. |
-| Enhancement | Off | [Pose refinement](docs/setup.md#pose-refinement) adjusts cameras. RoMa v2 adds points with fixed poses. SLAM panoramas also offer [face alignment and LoopMap points](docs/setup.md#360-refinement). |
+| Enhancement | Pose refinement | [Pose refinement](docs/setup.md#pose-refinement) adjusts cameras. RoMa v2 adds points with fixed poses. SLAM panoramas also offer [face alignment and LoopMap points](docs/setup.md#360-refinement). |
 | Custom output | Off | Each run has its own directory. Reuse the same workspace for matching cached batches. [Project layout](docs/setup.md#project-layout) |
 | **Planned coverage** | Video with Frame limit | The estimate accounts for the remaining duration and source frame rate. At 3 fps, 12 frames span 3.67 s. MAX2 seam avoidance turns these into 96 views. |
 

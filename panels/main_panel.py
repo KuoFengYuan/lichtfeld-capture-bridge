@@ -72,13 +72,13 @@ class CapturePanel(lf.ui.Panel):
         self._pending = self._scroll = self._last_stage = None
         self._actions = {}
         self._guide = ""
-        self._setup = None, 0, ()
+        self._setup = None, 0, ((), False)
         self.mode = 0
         self.engine = "loopmap"
         self.engines_by_mode = {}
         self.engine_label = "LoopMap"
-        self.enhancement = "none"
-        self.panorama_method = "none"
+        self.enhancement = "refine"
+        self.panorama_method = "prior"
         self.add_depth = False
         self.checkpoints = {}
         self.confirmed = {}
@@ -463,8 +463,10 @@ class CapturePanel(lf.ui.Panel):
                 self.video_range, self.start, self.end = 0, 0, 0
             self.photo_range = 0
             self.avoid_seams = False
-            self.enhancement = "none"
-            self.panorama_method, self.add_depth = "none", False
+            # Start every source with pose refinement, unless it was turned off.
+            self.enhancement = "refine" if self.enhancement != "none" else "none"
+            self.panorama_method = "prior" if self.panorama_method != "none" else "none"
+            self.add_depth = False
         folder = mode in ("photos", "panorama", "dataset", "videos")
         self.source = self.path_field(ui, tr, tr("Folder") if folder else tr("File"), self.source, folder)
         if mode == "dataset":
@@ -627,15 +629,20 @@ class CapturePanel(lf.ui.Panel):
         self.actions(flow, tr, mode, sampling, slam)
 
     def missing(self, mode, enhancement, model):
-        """Look for the required components at most every two seconds, or when the job changes."""
+        """Look for the required components at most every two seconds, or when the job changes.
+
+        Also tells whether the job could start with Enhancement off.
+        """
         job = mode, self.engine, enhancement, self.checkpoints.get(model, ""), self.source.strip()
-        previous, checked, missing = self._setup
+        previous, checked, result = self._setup
         if job != previous or time.monotonic() - checked >= 2:
             missing = missing_setup(*job)
-            self._setup = job, time.monotonic(), missing
-        return missing
+            optional = bool(missing) and enhancement != "none" and not missing_setup(mode, self.engine, "none", *job[3:])
+            result = missing, optional
+            self._setup = job, time.monotonic(), result
+        return result
 
-    def next_step(self, tr, mode, invalid, missing, confirmed):
+    def next_step(self, tr, mode, invalid, missing, optional, confirmed):
         """Say what is left to do. Returns the text, whether it is a warning and the matching guide section."""
         if not self.source.strip():
             text, section = {
@@ -650,7 +657,9 @@ class CapturePanel(lf.ui.Panel):
             return invalid, True, ""
         if missing:
             names = tr(", ").join(tr(SETUP[name][0]) for name in missing)
-            return tr("Install first · {names}").format(names=names), True, SETUP[missing[0]][1]
+            text = (tr("Install first · {names}. Or set Enhancement to Off.") if optional
+                    else tr("Install first · {names}"))
+            return text.format(names=names), True, SETUP[missing[0]][1]
         if not confirmed:
             return tr("Read the model terms, then tick Research use."), False, "research-models"
         if mode != "dataset" and not empty_project(lf):
@@ -679,8 +688,8 @@ class CapturePanel(lf.ui.Panel):
         enhancement = self.enhancement if self.engine in ENGINES else self.panorama_option(mode)
         model = "loopmap" if enhancement.endswith("_loopmap") else self.engine
         confirmed = mode == "dataset" or model not in ENGINES or self.confirmed.get(model, False)
-        missing = self.missing(mode, enhancement, model) if allowed else ()
-        reason, warning, self._guide = self.next_step(tr, mode, invalid, missing, confirmed)
+        missing, optional = self.missing(mode, enhancement, model) if allowed else ((), False)
+        reason, warning, self._guide = self.next_step(tr, mode, invalid, missing, optional, confirmed)
         ready = allowed and confirmed and not missing
         interactive = slam is not None and mode != "photos"
         track = mode == "video" and slam is None

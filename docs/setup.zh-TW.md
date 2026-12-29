@@ -6,14 +6,14 @@
 
 依照要做的事，由左到右安裝需要的項目。
 
-| 用途 | [外掛](#外掛) | [模型環境](#本機模型)和[權重](#本機權重) | [FFmpeg](#影音工具) | 使用姿態精修時 |
+| 用途 | [外掛](#外掛) | [模型環境](#本機模型)和[權重](#本機權重) | [FFmpeg](#影音工具) | 姿態精修（預設開啟） |
 | --- | --- | --- | --- | --- |
 | 照片，用 LoopMap 或 VGGT-Omega | ✓ | ✓ | – | [COLMAP](#安裝-colmap) 和 [prior-pose-refine](#姿態精修) |
 | 影片或 360°，用上述模型 | ✓ | ✓ | ✓ | [COLMAP](#安裝-colmap) 和 [prior-pose-refine](#姿態精修) |
 | Studio SLAM | ✓ | – | ✓ | 見 [360° 精修](#360-精修) |
 | 現有的 COLMAP 資料集 | ✓ | – | – | – |
 
-**檢查是否裝好** · 在 Studio 開啟空白專案，到 **Capture Bridge** 選擇來源和**重建強化**。缺少的項目會全部列在**開始重建**上方，按**安裝說明**可開啟本頁對應的段落。修改 `PATH` 後請重啟 Studio。
+**檢查是否裝好** · 在 Studio 開啟空白專案，到 **Capture Bridge** 選擇**來源**和**引擎**。缺少的項目會全部列在**開始重建**上方，按**安裝說明**可開啟本頁對應的段落。修改 `PATH` 後請重啟 Studio。
 
 ### 外掛
 
@@ -100,7 +100,7 @@ hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e91123
 
 ### 安裝 COLMAP
 
-**重建強化 → 姿態精修**需要 COLMAP 4.x 命令列工具，CPU 版即可。只跑 LoopMap 或匯入既有資料集可跳過。
+**重建強化 → 姿態精修**需要 COLMAP 4.x 命令列工具，CPU 版即可。將**重建強化**設為**關閉**，或匯入既有資料集時可跳過。
 
 **Windows x64**
 
@@ -184,7 +184,7 @@ git clone https://github.com/KuoFengYuan/prior-pose-refine.git "$HOME/.local/sha
 git -C "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine" checkout --detach b4529a7ef6870d70ff111ccb4b1462b659343f3c
 ```
 
-請勿設定 `CAPTURE_BRIDGE_REFINE`。在面板選**重建強化 → 姿態精修**。請準備同一鏡頭的至少三張重疊照片或影片影格，全景請參考 [360° 精修](#360-精修)。
+請勿設定 `CAPTURE_BRIDGE_REFINE`。面板的**重建強化**預設為**姿態精修**。請準備同一鏡頭的至少三張重疊照片或影片影格，全景請參考 [360° 精修](#360-精修)。
 
 一般照片與影片使用 OPENCV 相機時，請依提示在 Capture Bridge 按 **啟用畸變校正**，確認更新後的排程，再按 **開始訓練**。其他校正方式請在 Studio 的訓練面板設定。外掛會保留已選用的 Undistort 或 GUT。全景保留 PINHOLE 投影。配對和計時紀錄存於 `refined/work/`。
 
@@ -251,7 +251,7 @@ MAX2 指定時間範圍時，外掛先核對雙軌時間戳，接著跳至第一
 
 ### 360° 精修
 
-選取 **360° 照片** 或 **360° 影片**，再選**重建強化 → 姿態精修**。拍攝時須移動相機並保留重疊。原始 INSV、**即時追蹤** 和 **檢查遮罩** 沿用 Studio 流程。
+選取 **360° 照片** 或 **360° 影片**，**重建強化**保持**姿態精修**。拍攝時須移動相機並保留重疊。原始 INSV、**即時追蹤** 和 **檢查遮罩** 沿用 Studio 流程。
 
 **LoopMap 或 VGGT-Omega** · 至少使用三張全景。模型從影像預測軌跡，直接交給 [prior-pose-refine](#姿態精修) 和 COLMAP 修正姿態，保留模型原始點雲。COLMAP 執行一輪三角化與束調整。訓練影像會從原始全景圖重新裁切，每面最高 1,104 px，不再使用模型輸入的 384 px。過程不需 SLAM。
 
@@ -259,9 +259,9 @@ MAX2 指定時間範圍時，外掛先核對雙軌時間戳，接著跳至第一
 
 | 選項 | 適合情境 | 需求 |
 | --- | --- | --- |
-| **關閉**（預設） | 先看 SLAM 全程與覆蓋範圍 | 無額外套件 |
+| **關閉** | 先看 SLAM 全程與覆蓋範圍 | 無額外套件 |
 | **六面校正** | 保留 SLAM 軌跡，修正六個視角的固定偏差 | CPU、下方 Python 環境 |
-| **姿態精修** | 依特徵觀測修正各視角並加入 SfM 點 | 同一環境、[COLMAP](setup.zh-TW.md#安裝-colmap)、[prior-pose-refine 輔助程式](setup.zh-TW.md#姿態精修) |
+| **姿態精修**（預設） | 依特徵觀測修正各視角並加入 SfM 點 | 同一環境、[COLMAP](setup.zh-TW.md#安裝-colmap)、[prior-pose-refine 輔助程式](setup.zh-TW.md#姿態精修) |
 | **用 LoopMap 補點** | 在任一精修模式下加入跨時間驗證的點 | [LoopMap 與 CUDA](setup.zh-TW.md#本機模型)、[核准權重](setup.zh-TW.md#本機權重)及研究用途確認 |
 
 在上方的 Python 3.12 虛擬環境執行下列指令。Studio SLAM 未勾選補點時可省略 PyTorch 和 Meta 權重。所有 360° 精修皆請勿設定 `CAPTURE_BRIDGE_REFINE`。
@@ -326,7 +326,7 @@ Studio SLAM 的工作目錄包含 `studio.log`、`slam.json` 及 `dataset/`。�
 
 ### 重建強化
 
-保留**關閉**可快速預覽。一般照片與影片的內建[姿態精修](#姿態精修)會合併原始點雲與 SfM 點雲。全景另見 [360° 精修](#360-精修)。
+預設為姿態精修，選**關閉**可快速預覽。一般照片與影片的內建[姿態精修](#姿態精修)會合併原始點雲與 SfM 點雲。全景另見 [360° 精修](#360-精修)。
 
 360° 精修、RoMa 及外部腳本需要 [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1)。模型環境若未安裝，請執行 `python -m pip install pycolmap==4.1.1`。
 
