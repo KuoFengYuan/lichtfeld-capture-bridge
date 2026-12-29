@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,6 +27,7 @@ else:
 # Largest panorama faces for SIFT and for the refined training images.
 MATCHING_EDGE = 768
 TRAINING_EDGE = 1104
+COLMAP_NEEDED = 4,  # Earlier versions lack the FeatureExtraction and BundleAdjustmentCeres options.
 
 
 def find_colmap():
@@ -36,6 +38,18 @@ def find_colmap():
     installed = Path.home() / ".local/share/lichtfeld-capture-bridge/colmap/bin" / (
         "colmap.exe" if os.name == "nt" else "colmap")
     return str(installed) if installed.is_file() else shutil.which("colmap")
+
+
+def colmap_version(command):
+    """Version numbers of a COLMAP executable. Empty if it does not start."""
+    try:
+        text = subprocess.run([str(command), "-h"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    found = re.search(rb"COLMAP (\d+(?:\.\d+)*)", text)
+    return tuple(map(int, found[1].split(b"."))) if found else ()
 
 
 class InsufficientSupport(Exception):

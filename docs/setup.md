@@ -47,8 +47,8 @@ It installs LoopMap, COLMAP and the pose refinement tool, then asks you to sign 
 <summary>Options, updates and removal</summary>
 
 - **VGGT-Omega** · Request access on [its page](https://huggingface.co/facebook/VGGT-Omega) and add `--model vggt-omega`. Both models can be installed side by side.
-- **Where files go** · Everything is in `~/.local/share/lichtfeld-capture-bridge/`, or the same path under `%USERPROFILE%` on Windows. Your `PATH` and other Python environments stay unchanged. Delete this folder to remove everything the installer added.
-- **COLMAP** · A COLMAP 4 already on `PATH` is reused. Otherwise Ubuntu gets the CUDA build from conda-forge and Windows the official CPU build. To use another copy, set `CAPTURE_BRIDGE_COLMAP` to its executable.
+- **Where files go** · Everything is in `~/.local/share/lichtfeld-capture-bridge/`, or the same path under `%USERPROFILE%` on Windows. Your `PATH` and other Python environments stay unchanged. Delete this folder to remove what the installer added. Shared download caches and your Hugging Face sign-in can remain in `~/.cache`, `~/.conda` and `~/.mamba`, where other tools may use them too.
+- **COLMAP** · A COLMAP 4 already on `PATH` is reused, and the installer prints its path. If the panel does not find it, Studio started with a different `PATH`. Set `CAPTURE_BRIDGE_COLMAP` to that path, or to another COLMAP 4 you prefer. Otherwise Ubuntu gets a build from conda-forge, with CUDA if the NVIDIA driver supports CUDA 12.9 or later and for the CPU if not. Windows gets the official CPU build, which needs the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 - **Updates** · Click **Update** in the Marketplace, then run the installer again.
 - **Other systems** · Follow the [manual installation](#manual-installation).
 
@@ -326,7 +326,7 @@ For another location, choose the file under **Checkpoint** or set `CAPTURE_BRIDG
 
 **Windows x64**
 
-1. Download `colmap-x64-windows-nocuda.zip` from [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) and extract the entire archive.
+1. Install the x64 [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist). Download `colmap-x64-windows-nocuda.zip` from [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) and extract the entire archive.
 2. In **Environment Variables → User variables → Path → Edit → New**, add the `bin` folder containing `colmap.exe`.
 3. Open a new PowerShell window. Run `where.exe colmap` and `colmap -h`. Verify the path and version, then restart Studio.
 

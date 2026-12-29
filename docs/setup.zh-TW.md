@@ -47,8 +47,8 @@ py -3.12 "$HOME\.lichtfeld\plugins\lichtfeld_capture_bridge\install.py"
 <summary>選項、更新與移除</summary>
 
 - **VGGT-Omega** · 到[模型頁面](https://huggingface.co/facebook/VGGT-Omega)申請存取權，指令加上 `--model vggt-omega`。兩個模型可以同時安裝。
-- **檔案位置** · 全部放在 `~/.local/share/lichtfeld-capture-bridge/`，Windows 則是 `%USERPROFILE%` 下的相同路徑。不會更動 `PATH` 或其他 Python 環境。刪除這個資料夾，就能移除安裝程式加入的所有元件。
-- **COLMAP** · `PATH` 上已有 COLMAP 4 時會直接沿用。否則 Ubuntu 會安裝 conda-forge 的 CUDA 版，Windows 會安裝官方 CPU 版。要改用其他版本，請將 `CAPTURE_BRIDGE_COLMAP` 設為執行檔的路徑。
+- **檔案位置** · 全部放在 `~/.local/share/lichtfeld-capture-bridge/`，Windows 則是 `%USERPROFILE%` 下的相同路徑。不會更動 `PATH` 或其他 Python 環境。刪除這個資料夾，就能移除安裝程式加入的元件。共用的下載快取和 Hugging Face 登入資料可能還留在 `~/.cache`、`~/.conda` 和 `~/.mamba`，其他工具也可能會用到。
+- **COLMAP** · `PATH` 上已有 COLMAP 4 時會直接沿用，並顯示它的路徑。如果面板找不到，表示 Studio 啟動時的 `PATH` 不同，請將 `CAPTURE_BRIDGE_COLMAP` 設為該路徑，也可以指定其他 COLMAP 4。沒有 COLMAP 4 時，Ubuntu 會從 conda-forge 安裝，NVIDIA 驅動程式支援 CUDA 12.9 以上就裝 CUDA 版，否則裝 CPU 版。Windows 會安裝官方 CPU 版，需要 [Microsoft Visual C++ 可轉散發套件](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。
 - **更新** · 在 Marketplace 按 **Update**，再執行一次安裝程式。
 - **其他系統** · 請依照[手動安裝](#手動安裝)。
 
@@ -326,7 +326,7 @@ hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e91123
 
 **Windows x64**
 
-1. 從 [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) 下載 `colmap-x64-windows-nocuda.zip` 並完整解壓。
+1. 安裝 x64 版 [Microsoft Visual C++ 可轉散發套件](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。從 [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) 下載 `colmap-x64-windows-nocuda.zip` 並完整解壓。
 2. 在「環境變數 → 使用者變數 → Path → 編輯 → 新增」加入含 `colmap.exe` 的 `bin` 資料夾。
 3. 重新開啟 PowerShell，執行 `where.exe colmap` 和 `colmap -h`。確認路徑與版本後重啟 Studio。
 

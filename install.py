@@ -11,7 +11,6 @@ from importlib.util import find_spec
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +22,7 @@ sys.dont_write_bytecode = True  # Keep the plugin folder unchanged.
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from worker.checkpoints import MODELS, verify
+from worker.native_refine import COLMAP_NEEDED, colmap_version
 
 SHARE = Path.home() / ".local/share/lichtfeld-capture-bridge"
 WINDOWS = os.name == "nt"
@@ -40,20 +40,30 @@ COLMAP_WINDOWS = ("https://github.com/colmap/colmap/releases/download/4.1.1/colm
 # Installs the conda-forge package into one folder, without a Conda installation or shell changes.
 MICROMAMBA = ("https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-64",
               "73ffc9f5294c552c6abf3c647a014e3076a19e6dccd01286302e923a1cba9d1d")
+COLMAP_CUDA = 12, 9  # The oldest CUDA version with a conda-forge build of COLMAP 4.1.1.
+VC_RUNTIME = "https://aka.ms/vc14/vc_redist.x64.exe"
+# The plugin reads these. Each one replaces a part from this installer.
+OVERRIDES = ("CAPTURE_BRIDGE_PYTHON", "CAPTURE_BRIDGE_COLMAP", "CAPTURE_BRIDGE_REFINE", "CAPTURE_BRIDGE_WEIGHTS")
 
 
 class SetupError(Exception):
     """A step the user can fix. The message says how."""
 
 
-def run(*command, quiet=False, **variables):
-    """Run a command and return whether it succeeded."""
-    output = subprocess.DEVNULL if quiet else None
+def run(*command, quiet=False, explain=False, **variables):
+    """Run a command and return whether it succeeded. With explain, print the end of its output if it failed."""
+    output = subprocess.PIPE if explain else subprocess.DEVNULL if quiet else None
     try:
-        return subprocess.run([str(part) for part in command], stdout=output, stderr=output,
-                              env={**os.environ, **variables}).returncode == 0
-    except OSError:
+        result = subprocess.run([str(part) for part in command], stdout=output,
+                                stderr=subprocess.STDOUT if explain else output, env={**os.environ, **variables})
+    except OSError as error:
+        if explain:
+            print(f"  {error}", flush=True)
         return False
+    if explain and result.returncode:
+        lines = [line for line in result.stdout.decode(errors="replace").splitlines() if line.strip()]
+        print("\n".join("  " + line for line in lines[-8:]), flush=True)
+    return result.returncode == 0
 
 
 def fetch(url, digest, target):
@@ -83,8 +93,15 @@ def environment():
         return python
     if not find_spec("ensurepip"):  # Ubuntu ships it in a separate package.
         raise SetupError("Run: sudo apt install python3.12-venv")
-    # Without a working pip the folder is a leftover, possibly from another Python.
-    if not run(sys.executable, "-m", "venv", "--clear", folder):
+    # Some tools create environments without pip. Add it instead of replacing the packages.
+    if run(python, "-c", "import sys; sys.exit(sys.version_info[:2] != (3, 12))", quiet=True) and run(
+            python, "-m", "ensurepip", quiet=True):
+        return python
+    if folder.exists():  # An interrupted setup, or an environment for another Python.
+        backup = next(path for path in (folder.with_name(f"venv-old-{n}") for n in range(1, 1000)) if not path.exists())
+        folder.rename(backup)
+        print(f"  The previous environment does not work with this Python. It was moved to {backup}", flush=True)
+    if not run(sys.executable, "-m", "venv", folder):
         raise SetupError(f"Could not create the Python environment. Check the disk space and access to {folder}")
     return python
 
@@ -104,23 +121,18 @@ def model_code(python, model):
 
 def colmap_works(command):
     """Pose refinement needs COLMAP 4. Ubuntu packages an older version."""
-    try:
-        text = subprocess.run([str(command), "-h"], capture_output=True, timeout=60).stdout.decode(errors="replace")
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    version = re.search(r"COLMAP (\d+)\.", text)
-    return bool(version) and int(version[1]) >= 4
+    return colmap_version(command) >= COLMAP_NEEDED
 
 
 def cuda_version():
-    """CUDA version of the NVIDIA driver on Linux, or an empty string."""
+    """CUDA version of the NVIDIA driver on Linux as two numbers, or None."""
     try:
         version = c_int()
         if CDLL("libcuda.so.1").cuDriverGetVersion(byref(version)) == 0:
-            return f"{version.value // 1000}.{version.value % 1000 // 10}"
+            return version.value // 1000, version.value % 1000 // 10
     except (OSError, AttributeError):
         pass
-    return ""
+    return None
 
 
 def colmap():
@@ -128,35 +140,61 @@ def colmap():
     command = folder / ("bin/colmap.exe" if WINDOWS else "bin/colmap")
     if colmap_works(command):
         return command
+    # The plugin prefers this folder, so a copy that does not start must not stay behind.
+    shutil.rmtree(folder, ignore_errors=True)
     existing = shutil.which("colmap")
     if existing and colmap_works(existing):
+        print(f"  Using {existing}. If the panel does not find it, start Studio from this terminal "
+              "or set CAPTURE_BRIDGE_COLMAP to this path.", flush=True)
         return existing
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise SetupError("Install COLMAP 4 for this processor and put it on PATH. https://colmap.github.io/install.html")
+    try:
+        build = install_colmap(folder, command)
+    finally:
+        if not colmap_works(command):
+            shutil.rmtree(folder, ignore_errors=True)
+    if not build:
+        raise SetupError("COLMAP did not start. " + (
+            f"Install the Microsoft Visual C++ Redistributable, then try again. {VC_RUNTIME}" if WINDOWS else
+            "The reason is above. You can also install COLMAP 4 yourself and put it on PATH. "
+            "https://colmap.github.io/install.html"))
+    print(f"  Installed the {build} build", flush=True)
+    return command
+
+
+def install_colmap(folder, command):
+    """Returns the build that starts, or an empty string."""
     with tempfile.TemporaryDirectory(dir=SHARE, prefix="setup-") as scratch:
         scratch = Path(scratch)
-        shutil.rmtree(folder, ignore_errors=True)  # Left by an interrupted setup.
         if WINDOWS:
             fetch(*COLMAP_WINDOWS, scratch / "colmap.zip")
             with ZipFile(scratch / "colmap.zip") as archive:
                 archive.extractall(folder)
-        else:
-            tool = scratch / "micromamba"
-            fetch(*MICROMAMBA, tool)
-            tool.chmod(0o755)
-            print("  Installing the conda-forge packages, about 2 GB", flush=True)
-            # The CUDA build needs a recent NVIDIA driver. The CPU build runs everywhere.
-            cuda = cuda_version()
-            for build, driver in (("cuda*", cuda), ("cpu*", "")) if cuda else (("cpu*", ""),):
-                # The COLMAP package does not list OpenImageIO, which it needs to start.
-                if run(tool, "create", "--no-rc", "-y", "-q", "-r", scratch / "root", "-p", folder,
-                       "--override-channels", "-c", "conda-forge", f"colmap=4.1.1={build}", "openimageio=3.1",
-                       quiet=True, CONDA_OVERRIDE_CUDA=driver) and colmap_works(command):
-                    break
-                shutil.rmtree(folder, ignore_errors=True)
-    if not colmap_works(command):
-        raise SetupError("COLMAP did not start. Install COLMAP 4 and put it on PATH. https://colmap.github.io/install.html")
-    return command
+            return "CPU" if colmap_works(command) else ""
+        tool = scratch / "micromamba"
+        fetch(*MICROMAMBA, tool)
+        tool.chmod(0o755)
+        print("  Installing the conda-forge packages, about 2 GB", flush=True)
+        # The CUDA build needs a recent NVIDIA driver. The CPU build runs everywhere.
+        cuda = cuda_version()
+        builds = [("CPU", "")]
+        if cuda and cuda >= COLMAP_CUDA:
+            builds.insert(0, ("CUDA", "{}.{}".format(*cuda)))
+        elif cuda:
+            print("  This NVIDIA driver supports CUDA {}.{}. The CUDA build needs {}.{}, so this installs the CPU "
+                  "build.".format(*cuda, *COLMAP_CUDA), flush=True)
+        for build, driver in builds:
+            # The COLMAP package does not list OpenImageIO, which it needs to start.
+            # Its -q option would also hide the reason for a failure.
+            if run(tool, "create", "--no-rc", "-y", "-r", scratch / "root", "-p", folder,
+                   "--override-channels", "-c", "conda-forge", f"colmap=4.1.1={build.lower()}*", "openimageio=3.1",
+                   explain=True, CONDA_OVERRIDE_CUDA=driver) and (
+                       colmap_works(command) or run(command, "-h", explain=True) and colmap_works(command)):
+                return build
+            print(f"  The {build} build did not install or start.", flush=True)
+            shutil.rmtree(folder, ignore_errors=True)
+    return ""
 
 
 def helper():
@@ -203,6 +241,9 @@ def main(arguments=None):
     sys.stdout.reconfigure(errors="replace")
     SHARE.mkdir(parents=True, exist_ok=True)
     print(f"Installing into {SHARE}")
+    for variable in OVERRIDES:
+        if value := os.environ.get(variable):
+            print(f"Note: {variable} is set to {value}. The plugin uses that instead of the part installed here.")
     name = "LoopMap" if options.model == "loopmap" else "VGGT-Omega"
     python = None
 
@@ -229,6 +270,8 @@ def main(arguments=None):
             step()
         except SetupError as error:
             problems.append((title, str(error)))
+        except OSError as error:  # Mostly a full disk or missing access.
+            problems.append((title, f"{error}. Check the disk space and access to {SHARE}"))
     print()
     for title, text in problems:
         print(f"Not ready: {title}. {text}")
