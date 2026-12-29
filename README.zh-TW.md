@@ -4,6 +4,10 @@
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 
+![一段 360° 影片變成相機位置和點雲，再變成可以走動的 3DGS 場景，最後比較姿態精修前後](docs/media/demo-360.webp)
+
+**一段 173.7 秒的 360° 影片** · [各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式)。場景走動使用全新的相機路線。最後一段是沒有參與訓練的視角，比較姿態精修前後。[製作方式](docs/design.zh-TW.md#首頁動畫)
+
 ## 使用步驟
 
 請先[安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)：在 Studio 加入外掛、申請 LoopMap 存取權，再執行一行指令。在 Studio 開啟**空白專案**，切到右側的 **Capture Bridge** 分頁。依照素材類型完成設定，再[重建並訓練](#重建並訓練)。

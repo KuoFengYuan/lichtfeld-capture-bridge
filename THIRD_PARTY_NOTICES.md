@@ -61,6 +61,13 @@ GoPro Player and Insta360 Studio are vendor products under their respective term
 - Evaluation only · [TorchVision 0.24.1](https://github.com/pytorch/vision/blob/v0.24.1/LICENSE) (BSD-3-Clause), [Mask R-CNN ResNet-50 FPN v2, COCO_V1](https://docs.pytorch.org/vision/0.24/models/generated/torchvision.models.detection.maskrcnn_resnet50_fpn_v2.html) estimated areas likely to contain people. The checkpoint, masks and private recording stay local.
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). The worker redirects model loading to local files and filters correspondences before triangulation. Check the encoder terms separately.
 
+## README animation
+
+The project owner recorded the private 173.7 s GoPro MAX2 video. The README shows a short excerpt and renders in a 30-second animation for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The original recording, camera files and trained scenes stay local.
+
+- Reconstruction · Capture Bridge, Meta LoopMap, prior-pose-refine and COLMAP, as cited above.
+- Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) (GPL-3.0-or-later) trained the scenes. [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0) rendered them and FFmpeg encoded the animation.
+
 ## Corridor
 
 The project owner provided 881 private indoor photos. The README shows a 26-second render of the entrance, corridor and office for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The source photos, camera files, point clouds and trained models stay local.

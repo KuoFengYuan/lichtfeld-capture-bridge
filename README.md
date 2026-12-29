@@ -4,6 +4,10 @@
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
+![A 360° video turns into camera poses and points, then a 3DGS scene to walk through, then the same views before and after pose refinement](docs/media/demo-360.webp)
+
+**One 173.7 s walk with a 360° camera** · [Any 360° camera works](docs/setup.md#360-cameras-and-formats). The walk through the scene follows a new camera path. The last part shows views kept out of training, before and after pose refinement. [How it was made](docs/design.md#readme-animation)
+
 ## How to use
 
 [Install Capture Bridge](docs/setup.md#install) first: add the plugin in Studio, request LoopMap access and run one command. Open an **empty project** in Studio and select the **Capture Bridge** tab on the right. Follow the guide for your source, then [reconstruct and train](#reconstruct-and-train).

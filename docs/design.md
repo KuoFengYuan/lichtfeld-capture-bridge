@@ -142,6 +142,12 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 MAX2 inspection requires two 5888 × 1920 full-range 8-bit GoPro H.265 streams with matching packet timestamps. Projection uses actual stream indices and 64 pixels of overlap. Local models use 4096 × 2048 JPEG panoramas directly and record frame indices, PTS and time base in `sample/capture.json`. Studio SLAM streams raw projected frames into one H.264 encode. It converts full range to video levels and downsamples the 4K projection for the 2K preset. Custom providers receive the panorama folder. Check seams manually. For INSV, [host calibration](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/recording_calibration.cpp#L364-L418) depends on lens metadata and stream layout.
 
+## README animation
+
+The opening animation uses the full 173.7 s MAX2 recording. The first part plays a few seconds from near its end. The second shows model depth as colored points in capture order with the refined camera path. The walk uses a new camera path through the trained scene. The comparison shows three held-out views, each model from its own camera pose. We picked them from the views that gained most. Over all 145 scored held-out views, mean PSNR of these two models rose from 25.66 to 26.81 dB.
+
+Both models were trained for 15,000 steps on the 1,914 training views with seed 42. A fixed mask hides the camera operator and the grip, so these models differ from the ones in other tests. The name signs in the office are blurred in every part. [Credits](../THIRD_PARTY_NOTICES.md#readme-animation)
+
 ## Studio SLAM benchmark
 
 **One private GoPro MAX2 recording** · 173.7 s · two 5888 × 1920 streams at 29.97 fps · 1,737 panoramas at 10 fps. The bridge used video only. No external poses or points were supplied.

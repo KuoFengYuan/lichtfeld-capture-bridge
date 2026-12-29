@@ -19,6 +19,7 @@
 *.tiff
 *.webp
 !/docs/media/corridor-881.webp
+!/docs/media/demo-360.webp
 !/docs/media/indoor-405.webp
 !/docs/media/seating-100.webp
 !/docs/media/panel-photos.png

@@ -61,6 +61,13 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 - 僅實驗評分使用 [TorchVision 0.24.1](https://github.com/pytorch/vision/blob/v0.24.1/LICENSE)（BSD-3-Clause）的 [Mask R-CNN ResNet-50 FPN v2，COCO_V1](https://docs.pytorch.org/vision/0.24/models/generated/torchvision.models.detection.maskrcnn_resnet50_fpn_v2.html) 估計人物區域。權重、遮罩及私人錄影皆留在本機。
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). 背景程序改從本機載入模型並在三角化前篩選配對。編碼器另有授權條款。
 
+## 首頁動畫
+
+專案擁有者拍攝這段 173.7 秒的非公開 GoPro MAX2 影片。README 依 [LoopMap 條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)以 30 秒動畫展示短片段和渲染畫面，僅供非商業研究。原始影片、相機檔和訓練好的場景都留在本機。
+
+- 重建 · Capture Bridge、Meta LoopMap、prior-pose-refine 和 COLMAP，出處同上。
+- 訓練與呈現 · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49)（GPL-3.0-or-later）訓練場景，[gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059)（Apache-2.0）渲染畫面，FFmpeg 編碼動畫。
+
 ## 走廊
 
 專案擁有者提供 881 張非公開室內實拍照片。README 僅展示 26 秒的入口、走廊與辦公區漫遊動畫，依 [LoopMap 條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型) 限非商業研究使用。原始照片、相機檔、點雲與訓練模型皆保留在本機。
