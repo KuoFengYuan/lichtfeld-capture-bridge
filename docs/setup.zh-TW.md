@@ -4,42 +4,74 @@
 
 ## 安裝
 
-1. 更新前請關閉 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49)。需支援外掛 API v1、面板及能力註冊。
-2. [下載 v0.4.0 外掛 ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.4.0/lichtfeld_capture_bridge.zip)，或從原始碼打包 `dist/lichtfeld_capture_bridge.zip`。解壓到下方外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`。更新前請保留本機設定與權重。
+依照要做的事，由左到右安裝需要的項目。
 
-| 系統 | 自行打包指令（選用） | 外掛目錄 |
+| 用途 | [外掛](#外掛) | [模型環境](#本機模型)和[權重](#本機權重) | [FFmpeg](#影音工具) | 使用姿態精修時 |
+| --- | --- | --- | --- | --- |
+| 照片，用 LoopMap 或 VGGT-Omega | ✓ | ✓ | – | [COLMAP](#安裝-colmap) 和 [prior-pose-refine](#姿態精修) |
+| 影片或 360°，用上述模型 | ✓ | ✓ | ✓ | [COLMAP](#安裝-colmap) 和 [prior-pose-refine](#姿態精修) |
+| Studio SLAM | ✓ | – | ✓ | 見 [360° 精修](#360-精修) |
+| 現有的 COLMAP 資料集 | ✓ | – | – | – |
+
+**檢查是否裝好** · 在 Studio 開啟空白專案，到 **Capture Bridge** 選擇來源和**重建強化**。缺少的項目會全部列在**開始重建**上方，按**安裝說明**可開啟本頁對應的段落。修改 `PATH` 後請重啟 Studio。
+
+### 外掛
+
+1. 啟動 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49)。需要 NVIDIA 顯示卡，且支援外掛 API v1、面板及能力註冊。
+2. 開啟 **Tools → Plugin Marketplace**（工具 → 插件市场），展開 **GitHub URL or shorthand**，貼上以下網址並按 **Install**（安装）。Marketplace 清單提供的版本可能較舊。
+
+```text
+https://github.com/KuoFengYuan/lichtfeld-capture-bridge
+```
+
+3. 在 Marketplace 展開 **Capture Bridge**，勾選 **Load on Startup**。
+4. 切到 Studio 右側的 **Capture Bridge** 分頁，依照[使用步驟](../README.zh-TW.md#使用步驟)操作。
+
+更新時在 Marketplace 按 **Update**。更新會換掉整個外掛資料夾，權重請放在[共用資料夾](#本機權重)。
+
+<details>
+<summary>使用 ZIP 安裝</summary>
+
+關閉 Studio。[下載 v0.4.0 外掛 ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.4.0/lichtfeld_capture_bridge.zip)，或在原始碼目錄執行打包指令產生 `dist/lichtfeld_capture_bridge.zip`。解壓到外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`，再啟動 Studio 並於 Marketplace 載入 **Capture Bridge**。
+
+| 系統 | 打包指令 | 外掛目錄 |
 | --- | --- | --- |
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
 
-3. 在 **Plugin Marketplace** 載入 **Capture Bridge**。參閱[使用步驟](../README.zh-TW.md#使用步驟)與[模型條款](../THIRD_PARTY_NOTICES.zh-TW.md)。
+</details>
 
 ## 本機模型
 
-只使用 Studio SLAM 時可直接前往[影音工具](setup.zh-TW.md#影音工具)。
+LoopMap 和 VGGT-Omega 在獨立的 Python 環境執行，需要 Python 3.12、Git 和 CUDA。只用 Studio SLAM 可跳過本節。
 
-使用 Python 3.12、Git 和 CUDA。已設定模型環境可跳過此步驟。
+**1. 建立並啟用環境。** 外掛會自動使用這個路徑。
 
-**Linux**
+Linux · Ubuntu 24.04 請先執行 `sudo apt install python3.12-venv git`。
 
 ```bash
 python3.12 -m venv ~/.local/share/lichtfeld-capture-bridge/venv
 source ~/.local/share/lichtfeld-capture-bridge/venv/bin/activate
 ```
 
-**Windows PowerShell**
+Windows PowerShell
 
 ```powershell
 $venv = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/venv'
-python -m venv $venv
+py -3.12 -m venv $venv
 & "$venv\Scripts\Activate.ps1"
 ```
 
-**兩平台共用** · 安裝 CUDA 12.8 版 [PyTorch](https://pytorch.org/get-started/locally/) 與共用套件。最後兩行只需執行所選模型的指令。
+**2. 在同一個終端機安裝 CUDA 12.8 版 [PyTorch](https://pytorch.org/get-started/locally/) 與共用套件。** 只有 360° 精修和 RoMa 會用到 [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1)。
 
 ```text
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
-python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow einops safetensors 'huggingface_hub>=1.0'
+python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow einops safetensors 'huggingface_hub>=1.0' pycolmap==4.1.1
+```
+
+**3. 安裝要用的模型。** 第一行是 LoopMap，第二行是 VGGT-Omega。
+
+```text
 python -m pip install --no-deps git+https://github.com/facebookresearch/loopmap.git@551a64e4ec9ec6f1b6e22516589888ed719cee05
 python -m pip install --no-deps git+https://github.com/facebookresearch/vggt-omega.git@48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6
 ```
@@ -48,28 +80,27 @@ python -m pip install --no-deps git+https://github.com/facebookresearch/vggt-ome
 
 ### 本機權重
 
-分別申請 [LoopMap](https://huggingface.co/facebook/loopmap) 和 [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) 存取權。核准後，從原始碼根目錄以自己的 [Hugging Face Hub](https://github.com/huggingface/huggingface_hub) 帳號下載。
-
-| 官方檔案 | 專案內路徑 |
-| --- | --- |
-| [LoopMap](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/model.safetensors) | `weights/loopmap/model.safetensors` |
-| [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/vggt_omega_1b_512.pt) | `weights/vggt-omega/vggt_omega_1b_512.pt` |
+1. 閱讀[模型條款](../THIRD_PARTY_NOTICES.zh-TW.md#研究模型)，到 [LoopMap](https://huggingface.co/facebook/loopmap) 或 [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) 頁面申請存取權，等待核准。
+2. 在已啟用的環境登入自己的 [Hugging Face](https://github.com/huggingface/huggingface_hub) 帳號，下載所選模型的檔案，每個約 4.58 GB。
 
 ```text
 hf auth login
-python tools/download_weights.py --model loopmap
+hf download facebook/loopmap model.safetensors --revision 62fda9617533dc0da792a8ac0062b5fb86dfd051 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/loopmap"
+hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e911235d3426b0a3d9a81075111a53 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/vggt-omega"
 ```
 
-在**本機權重檔**選擇上表的檔案，或設定以下變數後從同一終端機啟動 Studio。下載 Omega 改用 `--model vggt-omega`。`download_weights.py` 和外掛都會[驗證權重檔](../worker/checkpoints.py)。
+外掛會自動找到這些檔案，**本機權重檔**留白即可。每次重建開始時會[驗證檔案大小和 SHA-256](../worker/checkpoints.py)。使用 v0.4.0 ZIP 時，請在**本機權重檔**選擇檔案。
 
-- Linux · `export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"`
-- PowerShell · `$env:CAPTURE_BRIDGE_WEIGHTS = Join-Path $PWD 'weights'`
+若放在其他位置，請在**本機權重檔**選擇檔案，或在啟動 Studio 前將 `CAPTURE_BRIDGE_WEIGHTS` 設為 `weights` 資料夾。外掛目錄內原有的 `weights` 仍可使用，並會優先採用。
+
+| 官方檔案 | `weights` 內的路徑 |
+| --- | --- |
+| [LoopMap](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/model.safetensors) | `loopmap/model.safetensors` |
+| [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/vggt_omega_1b_512.pt) | `vggt-omega/vggt_omega_1b_512.pt` |
 
 ### 安裝 COLMAP
 
-**重建強化 → 姿態精修**需要 COLMAP 4.x 命令列工具，CPU 版即可。只跑 LoopMap 或匯入既有資料集可跳過。一般照片與影片的內建精修無須 PyCOLMAP。
-
-需要 GPU 加速時，請將 CUDA 版放在 `PATH` 前面，以 `colmap -h` 確認顯示 `with CUDA`。下方的 CPU 版安裝範例仍可使用。內建流程會要求 COLMAP 以 CUDA 擷取與匹配 SIFT 特徵，以及執行束調整（BA）。COLMAP 會依模型規模和 Ceres 支援情況決定 BA 是否使用 CPU。面板顯示要求的運算裝置與重試狀態。辨識出 GPU 錯誤時，外掛會將原始紀錄保留在 `refined/work/*.gpu.log`，改用 CPU 重試該步驟並完成後續精修。若要重現 CPU 測試，請在啟動 Studio 前設定 `CAPTURE_BRIDGE_REFINE_DEVICE=cpu`，預設為 `auto`。
+**重建強化 → 姿態精修**需要 COLMAP 4.x 命令列工具，CPU 版即可。只跑 LoopMap 或匯入既有資料集可跳過。
 
 **Windows x64**
 
@@ -87,6 +118,15 @@ colmap -h
 ```
 
 每次先啟用 `capture-colmap`，再從同一終端機啟動 Studio。若版本仍為 3.x，請檢查 `PATH` 順序。[其他安裝方式](https://colmap.github.io/install.html)
+
+<details>
+<summary>讓 COLMAP 使用 GPU</summary>
+
+將 CUDA 版放在 `PATH` 前面，以 `colmap -h` 確認顯示 `with CUDA`。內建流程會要求 COLMAP 以 CUDA 擷取與匹配 SIFT 特徵，以及執行束調整（BA）。COLMAP 會依模型規模和 Ceres 支援情況決定 BA 是否使用 CPU。面板顯示要求的運算裝置與重試狀態。
+
+辨識出 GPU 錯誤時，外掛會將原始紀錄保留在 `refined/work/*.gpu.log`，改用 CPU 重試該步驟並完成後續精修。若要重現 CPU 測試，請在啟動 Studio 前設定 `CAPTURE_BRIDGE_REFINE_DEVICE=cpu`，預設為 `auto`。
+
+</details>
 
 <details>
 <summary>另一種安裝方式 · 從 GitHub 編譯 COLMAP 4.1.1</summary>
@@ -137,25 +177,16 @@ colmap -h
 
 ### 姿態精修
 
-先[安裝或編譯 COLMAP](setup.zh-TW.md#安裝-colmap)，一般照片或影片請準備同一鏡頭的至少三張重疊影像，全景請參考 [360° 精修](#360-精修)。從 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 原始碼目錄執行下方指令。
+先[安裝 COLMAP](#安裝-colmap)，再下載 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c)。以下指令在 Bash 和 PowerShell 都能執行。
 
-**Linux**
-
-```bash
-dest="$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine"
-mkdir -p "$dest"
-cp prior_pose_refine.py LICENSE "$dest/"
+```text
+git clone https://github.com/KuoFengYuan/prior-pose-refine.git "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine"
+git -C "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine" checkout --detach b4529a7ef6870d70ff111ccb4b1462b659343f3c
 ```
 
-**Windows PowerShell**
+請勿設定 `CAPTURE_BRIDGE_REFINE`。在面板選**重建強化 → 姿態精修**。請準備同一鏡頭的至少三張重疊照片或影片影格，全景請參考 [360° 精修](#360-精修)。
 
-```powershell
-$dest = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/prior-pose-refine'
-New-Item -ItemType Directory -Path $dest -Force
-Copy-Item -LiteralPath .\prior_pose_refine.py, .\LICENSE -Destination $dest
-```
-
-使用內建流程時請勿設定 `CAPTURE_BRIDGE_REFINE`。選**重建強化 → 姿態精修**。一般照片與影片使用 OPENCV 相機時，請依提示在 Capture Bridge 按 **啟用畸變校正**，確認更新後的排程，再按 **開始訓練**。其他校正方式請在 Studio 的訓練面板設定。外掛會保留已選用的 Undistort 或 GUT。全景保留 PINHOLE 投影。配對和計時紀錄存於 `refined/work/`。
+一般照片與影片使用 OPENCV 相機時，請依提示在 Capture Bridge 按 **啟用畸變校正**，確認更新後的排程，再按 **開始訓練**。其他校正方式請在 Studio 的訓練面板設定。外掛會保留已選用的 Undistort 或 GUT。全景保留 PINHOLE 投影。配對和計時紀錄存於 `refined/work/`。
 
 <details>
 <summary>姿態精修時，COLMAP 做了什麼？</summary>
@@ -297,7 +328,7 @@ Studio SLAM 的工作目錄包含 `studio.log`、`slam.json` 及 `dataset/`。�
 
 保留**關閉**可快速預覽。一般照片與影片的內建[姿態精修](#姿態精修)會合併原始點雲與 SfM 點雲。全景另見 [360° 精修](#360-精修)。
 
-360° 精修、RoMa 及外部腳本需要 [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1)，在模型環境執行 `python -m pip install pycolmap==4.1.1`。
+360° 精修、RoMa 及外部腳本需要 [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1)。模型環境若未安裝，請執行 `python -m pip install pycolmap==4.1.1`。
 
 - **一般照片與影片的外部精修**可用 `CAPTURE_BRIDGE_REFINE` 指定執行檔，優先於內建流程。未安裝輔助程式時會搜尋 PATH 上的 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup)，需要 Bash 5+ 和支援 CUDA 的 COLMAP 4.x。
 
@@ -306,9 +337,9 @@ Studio SLAM 的工作目錄包含 `studio.log`、`slam.json` 及 `dataset/`。�
 ```bash
 python -m pip install torchvision==0.24.1 rich tqdm
 python -m pip install --no-deps git+https://github.com/Parskatt/RoMaV2.git@6017158bfc3072fd4c5e16a0f67c34a7918375a4
-mkdir -p weights/roma
-curl -fL https://github.com/Parskatt/RoMaV2/releases/download/weights/romav2.pt -o weights/roma/romav2.pt
-export CAPTURE_BRIDGE_WEIGHTS="$PWD/weights"
+weights="$HOME/.local/share/lichtfeld-capture-bridge/weights/roma"
+mkdir -p "$weights"
+curl -fL https://github.com/Parskatt/RoMaV2/releases/download/weights/romav2.pt -o "$weights/romav2.pt"
 hub=$(python -c 'import torch; print(torch.hub.get_dir())')
 rev=adc254450203739c8149213a7a69d8d905b4fcfa
 git clone https://github.com/facebookresearch/dinov3.git "$hub/facebookresearch_dinov3_$rev"
@@ -318,12 +349,17 @@ git -C "$hub/facebookresearch_dinov3_$rev" checkout --detach "$rev"
 
 ## 影音工具
 
-Studio SLAM 需要支援 `--slam`、`--slam-no-dense`、`--slam-equirectangular` 和 `--slam-frame-select`。關閉天空篩選需支援 `--slam-no-sky-mask`。建議使用上述實測版本。
+影片和全景需要 `PATH` 上有 `ffprobe` 和 `ffmpeg`，照片不需要。
 
-影片與全景檢查需要 `ffprobe`。影片取樣需要 FFmpeg。Studio SLAM 處理剪輯、縮放、MAX2 或全景照片序列時，需要支援影像序列、原始視訊、縮放和 libx264 的 `ffmpeg`。可透過 `CAPTURE_BRIDGE_FFPROBE`、`CAPTURE_BRIDGE_FFMPEG`、`CAPTURE_BRIDGE_STUDIO` 指定路徑。Linux 可自動偵測目前的 Studio 執行檔。
+- Ubuntu · `sudo apt install ffmpeg`
+- Windows · `winget install Gyan.FFmpeg`，再開新的終端機並重啟 Studio
+
+Studio SLAM 需要支援 `--slam`、`--slam-no-dense`、`--slam-equirectangular` 和 `--slam-frame-select`。關閉天空篩選需支援 `--slam-no-sky-mask`。建議使用[實測版本](#外掛)。
+
+`ffprobe` 檢查影片與全景，本機模型的影片取樣使用 FFmpeg。Studio SLAM 處理剪輯、縮放、MAX2 或全景照片序列時，需要支援影像序列、原始視訊、縮放和 libx264 的 `ffmpeg`。可透過 `CAPTURE_BRIDGE_FFPROBE`、`CAPTURE_BRIDGE_FFMPEG`、`CAPTURE_BRIDGE_STUDIO` 指定路徑。Linux 可自動偵測目前的 Studio 執行檔。
 
 MAX2 另需 Vulkan。用 `ffmpeg -hide_banner -h filter=v360_vulkan` 確認支援 `gopromax` 和 `overlap`。可將支援縮放和原始視訊輸出的投影專用版本放在 `~/.local/share/lichtfeld-capture-bridge/ffmpeg`，編碼器仍由 PATH 尋找。自行指定的 FFmpeg 必須支援兩個階段。廠商原檔無法讀取時，可從 GoPro Player 或 Insta360 Studio 匯出完整的 2:1 全景 MP4。
 
 ## 開發
 
-在原始碼目錄用 `python3 -m unittest discover -s tests -v` 跑單元測試，用 `python3 tools/check_project.py` 檢查雙語文件與 ZIP 內容。使用 `python3 tests/make_fixture.py` 在本機產生 80 張合成影像和四秒 H.264 短片，需安裝 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)、[Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) 和支援 libx264 的 FFmpeg。程式不覆寫現有的 `test-data/local/synthetic/`。實驗輸出放在 `runs/`，一律不得提交或發布測試資料。
+在原始碼目錄用 `python3 -m unittest discover -s tests -v` 跑單元測試，用 `python3 tools/check_project.py` 檢查雙語文件與 ZIP 內容。使用 `python3 tests/make_fixture.py` 在本機產生 80 張合成影像和四秒 H.264 短片，需安裝 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)、[Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) 和支援 libx264 的 FFmpeg。程式不覆寫現有的 `test-data/local/synthetic/`。`python tools/download_weights.py --model loopmap` 會將已核准的權重下載到原始碼目錄的 `weights/` 並驗證。實驗輸出放在 `runs/`，一律不得提交或發布測試資料。
