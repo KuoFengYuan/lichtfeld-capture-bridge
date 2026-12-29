@@ -4,6 +4,8 @@
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 
+**PSNR 33.01 dB**，以沒有參與訓練的照片計分 · [座椅區](docs/design.zh-TW.md#座椅區)，100 張照片 · 用 RTX 5070 重建 1 分 16 秒，訓練 2 分 38 秒。五個場景的分數介於 23.93 到 33.01 dB，這是最高的一個。[全部結果](#實測結果)
+
 ![一段 360° 影片變成相機位置和點雲，再變成可以走動的 3DGS 場景，最後比較姿態精修前後](docs/media/demo-360.webp)
 
 **一段 173.7 秒的 360° 影片** · [各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式)。場景走動使用全新的相機路線。最後一段是沒有參與訓練的視角，比較姿態精修前後。[製作方式](docs/design.zh-TW.md#首頁動畫)
