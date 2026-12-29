@@ -57,7 +57,7 @@ It installs LoopMap, COLMAP and the pose refinement tool, then asks you to sign 
 <details>
 <summary>Install from a ZIP</summary>
 
-Close Studio. [Download the v0.4.0 plugin ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.4.0/lichtfeld_capture_bridge.zip), or run the build command from a source checkout to create `dist/lichtfeld_capture_bridge.zip`. Extract it into the plugins folder and check that `lichtfeld_capture_bridge/pyproject.toml` is directly below that folder. Then start Studio and load **Capture Bridge** in the Marketplace.
+Close Studio. [Download the plugin ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest/download/lichtfeld_capture_bridge.zip) of the latest release, or run the build command from a source checkout to create `dist/lichtfeld_capture_bridge.zip`. Extract it into the plugins folder and check that `lichtfeld_capture_bridge/pyproject.toml` is directly below that folder. Then start Studio and load **Capture Bridge** in the Marketplace.
 
 | System | Build command | Plugins folder |
 | --- | --- | --- |
@@ -314,7 +314,7 @@ hf download facebook/loopmap model.safetensors --revision 62fda9617533dc0da792a8
 hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e911235d3426b0a3d9a81075111a53 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/vggt-omega"
 ```
 
-The plugin finds these files by itself, so leave **Checkpoint** blank. It [verifies the size and SHA-256](../worker/checkpoints.py) at the start of each run. With the v0.4.0 ZIP, choose the file under **Checkpoint**.
+The plugin finds these files by itself, so leave **Checkpoint** blank. It [verifies the size and SHA-256](../worker/checkpoints.py) at the start of each run.
 
 For another location, choose the file under **Checkpoint** or set `CAPTURE_BRIDGE_WEIGHTS` to the `weights` folder before starting Studio. Files in the plugin’s own `weights` folder still work and come first.
 

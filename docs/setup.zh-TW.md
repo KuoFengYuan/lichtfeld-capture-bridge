@@ -57,7 +57,7 @@ py -3.12 "$HOME\.lichtfeld\plugins\lichtfeld_capture_bridge\install.py"
 <details>
 <summary>使用 ZIP 安裝</summary>
 
-關閉 Studio。[下載 v0.4.0 外掛 ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/download/v0.4.0/lichtfeld_capture_bridge.zip)，或在原始碼目錄執行打包指令產生 `dist/lichtfeld_capture_bridge.zip`。解壓到外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`，再啟動 Studio 並於 Marketplace 載入 **Capture Bridge**。
+關閉 Studio。[下載最新版外掛 ZIP](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest/download/lichtfeld_capture_bridge.zip)，或在原始碼目錄執行打包指令產生 `dist/lichtfeld_capture_bridge.zip`。解壓到外掛目錄，確認其下直接包含 `lichtfeld_capture_bridge/pyproject.toml`，再啟動 Studio 並於 Marketplace 載入 **Capture Bridge**。
 
 | 系統 | 打包指令 | 外掛目錄 |
 | --- | --- | --- |
@@ -314,7 +314,7 @@ hf download facebook/loopmap model.safetensors --revision 62fda9617533dc0da792a8
 hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e911235d3426b0a3d9a81075111a53 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/vggt-omega"
 ```
 
-外掛會自動找到這些檔案，**本機權重檔**留白即可。每次重建開始時會[驗證檔案大小和 SHA-256](../worker/checkpoints.py)。使用 v0.4.0 ZIP 時，請在**本機權重檔**選擇檔案。
+外掛會自動找到這些檔案，**本機權重檔**留白即可。每次重建開始時會[驗證檔案大小和 SHA-256](../worker/checkpoints.py)。
 
 若放在其他位置，請在**本機權重檔**選擇檔案，或在啟動 Studio 前將 `CAPTURE_BRIDGE_WEIGHTS` 設為 `weights` 資料夾。外掛目錄內原有的 `weights` 仍可使用，並會優先採用。
 
