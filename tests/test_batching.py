@@ -275,6 +275,49 @@ class Batching(unittest.TestCase):
                 predict(np.arange(3))
             self.assertFalse(list((Path(tmp) / ".capture-bridge-cache").iterdir()))
 
+    def test_full_cache_drops_the_least_recently_used_batches(self):
+        rgb = np.arange(12 * 16 * 24 * 3, dtype=np.uint32).reshape(12, 16, 24, 3)
+        rgb = (rgb // 60).astype(np.uint8)
+        digests, _ = sequence.describe(rgb)
+        network = Mock(side_effect=lambda ids: scene(ids))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / ".capture-bridge-cache"
+
+            def run(*starts):
+                """Predict pairs of views as one job. Return the pairs that missed the cache."""
+                network.reset_mock()
+                predict = sequence.cached_predict(network, rgb, digests, "loopmap", "one", tmp, Mock())
+                for start in starts:
+                    poses, _, depth, _ = predict(np.arange(start, start + 2))
+                    np.testing.assert_array_equal(depth, scene(np.arange(start, start + 2))[2])
+                self.assertLessEqual(sum(f.stat().st_size for f in folder.glob("*.npz")), sequence.CACHE_LIMIT)
+                self.assertFalse(list(folder.glob("*.partial")))
+                return [int(call.args[0][0]) for call in network.call_args_list]
+
+            run(0)
+            size = next(folder.glob("*.npz")).stat().st_size
+            next(folder.glob("*.npz")).unlink()
+            with patch.object(sequence, "CACHE_LIMIT", 5 * size), patch.object(sequence.time, "time") as clock:
+                clock.return_value = 1000
+                self.assertEqual(run(0, 2), [0, 2])
+                clock.return_value = 2000
+                self.assertEqual(run(8, 6, 4), [8, 6, 4])
+                # Reading a batch protects it, although it was written first.
+                clock.return_value = 3000
+                self.assertEqual(run(0, 2), [])
+                clock.return_value = 4000
+                self.assertEqual(run(10, 1), [10, 1])
+                # The second job lost only its last batches. Repeating it still finds the first one.
+                clock.return_value = 5000
+                self.assertEqual(run(8, 6, 4), [6, 4])
+                # A job larger than the limit keeps its first batches and still returns every result.
+                clock.return_value = 6000
+                self.assertEqual(run(0, 2, 4, 6, 8, 10), [0, 2, 10])
+                self.assertEqual(run(0, 2, 4, 6, 8), [])
+            with patch.object(sequence, "CACHE_LIMIT", size - 1):
+                self.assertEqual(run(10), [10])
+                self.assertFalse(list(folder.iterdir()))
+
     def test_budget_and_single_batch(self):
         for gib, edge, expected in [(14, 384, 96), (8, 384, 64), (6, 384, 48),
                                     (5, 384, 24), (5, 512, 12), (14, 512, 24)]:
