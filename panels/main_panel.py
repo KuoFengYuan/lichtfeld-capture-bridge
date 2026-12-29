@@ -6,7 +6,7 @@ import time
 
 import lichtfeld as lf
 
-from ..bridge import DEFAULT_SAMPLE_FPS, MODES, sample_rate
+from ..bridge import DEFAULT_SAMPLE_FPS, MODES, VIDEOS, sample_rate
 from ..models import ENGINES, VIEWS, default_limit, image_edge, missing_setup
 from ..providers import engines
 from ..reconstruction import adjacent_workspace
@@ -484,10 +484,10 @@ class CapturePanel(lf.ui.Panel):
         use_model = self.engine != "studio"
         ui.separator()
         if mode == "panorama":
-            ui.text_wrapped(tr("Select a sequence of upright, stitched 2:1 photos."))
+            ui.text_wrapped(tr("Stitched 2:1 photos from any 360° camera, upright and in capture order."))
         if mode == "spherical":
             if not self.source:
-                ui.text_wrapped(tr("Choose stitched 2:1 video, MAX2 .360 or experimental INSV with Studio SLAM."))
+                ui.text_wrapped(tr("A stitched 2:1 video from any 360° camera, or an original MAX2 .360."))
             if self.source.lower().endswith(".360") and use_model and self.engine not in ENGINES:
                 ui.text_wrapped(tr("MAX2 uses the first frames up to the limit. Check seams and available disk space."))
         return mode
@@ -673,6 +673,9 @@ class CapturePanel(lf.ui.Panel):
             invalid = tr("Choose 360 video for this recording.")
         elif mode == "spherical" and self.source.lower().endswith(".insv") and not slam:
             invalid = tr("Choose Studio SLAM for INSV or use a stitched 2:1 video.")
+        elif (mode == "spherical" and self.source.strip() and not Path(self.source.strip()).is_dir()
+              and Path(self.source.strip()).suffix.lower() not in VIDEOS | {".360", ".insv"}):
+            invalid = tr("Export a stitched 2:1 MP4 from your camera's app, then choose that file.")
         elif sampling.start < 0:
             invalid = tr("Start time must be a nonnegative whole number of seconds.")
         elif end and end <= sampling.start:

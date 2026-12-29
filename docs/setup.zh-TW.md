@@ -282,11 +282,30 @@ Studio SLAM 至少需匯出六個全景時間點。**姿態精修** 需要 [1,00
 | --- | --- |
 | 照片 | 至少兩個不同位置、畫面重疊的視角。使用一致鏡頭並按拍攝順序編號。已測 JPEG。 |
 | 影片 | 單軌 MP4、MOV、MKV 或 AVI。已測 H.264 MP4。按「在 Studio Capture 追蹤影片」可交由 Studio 邊播放邊追蹤。該流程由 Studio 獨立管理，可能下載深度模型權重。 |
-| 360° 照片 | 依編號排序的正向 2:1 全景圖。Studio SLAM 需要相同副檔名，會轉成中間影片。 |
-| 360° 影片 | 已拼接、方向正確的 2:1 影片。請人工確認接縫和投影。 |
+| 360° 照片 | [任何 360° 相機](#360-設備與格式)拼接好的正向 2:1 全景圖，依編號排序。可用 JPG、PNG、TIFF、BMP 或 WebP。Studio SLAM 需要相同副檔名，會轉成中間影片。 |
+| 360° 影片 | [任何 360° 相機](#360-設備與格式)拼接好的正向 2:1 影片。單軌 MP4、MOV、MKV 或 AVI。請人工確認接縫和投影。 |
 | GoPro MAX2 | 選擇「360° 影片」及相容的雙軌 `.360`。選擇整段或指定時間，本機模型也能限制取樣張數。自訂模型從片頭取樣。 |
 | Insta360 X5／X6 | 實驗性 `.insv` 僅限 **Studio SLAM**，需保留校正資訊及配套檔案。模型推論請先匯出已拼接的 MP4。 |
 | COLMAP 資料集 | 指定含 `images/` 及 `sparse/0/` 或 `sparse/` 的根目錄。cameras、images 和 points3D 皆須有資料，且同為文字或二進位格式。 |
+
+### 360° 設備與格式
+
+外掛讀取的是拼接好的畫面，不限相機型號。只要相機或 App 能匯出等距柱狀投影的 2:1 檔案，就可以使用。
+
+| 相機 | 照片 | 影片 |
+| --- | --- | --- |
+| GoPro MAX2 | 2:1 JPG，相機的 360 Photo Format 請選 JPG，不要選 36P | 原始 `.360`，或用 [GoPro Player](https://gopro.com/en/us/info/gopro-player) 匯出全景 MP4 |
+| GoPro MAX | 與 MAX2 相同 | 用 GoPro Player 匯出全景 MP4 |
+| Insta360 X 系列 | [相機內拼接](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/file-info/xmp)的 JPG，或用 Insta360 Studio 將 `.insp` 匯出為 JPG | 用 Insta360 Studio [匯出 2:1（360° 全景）影片](https://onlinemanual.insta360.com/studio/en-us/operation-guide/file-management/instructions-for-vr-panoramic-video-editing-and-export)。X5 和 X6 的 `.insv` 為實驗性支援。 |
+| DJI Osmo 360 | [2:1 JPEG](https://www.dji.com/360/specs) | 相機錄製 `.osv`，請用 DJI Studio 或 DJI Mimo 匯出 2:1 MP4 |
+| RICOH THETA X | [2:1 JPEG](https://us.ricoh-imaging.com/product/theta-x/) | 2:1 MP4 |
+| 其他 360° 相機 | 拼接好的 2:1 影像 | 拼接好的 2:1 影片 |
+
+請匯出完整的 360° 畫面。重新取景的影片只保留部分視野，**來源**請改選**影片**。
+
+**已檢查的檔案** · 照片：JPG、PNG、TIFF、BMP 和 WebP。影片：H.264 的 MP4 和 MKV、8 位元和 10 位元 H.265、ProRes MOV、Motion JPEG AVI。15520 × 7760 的照片也能正常轉成各個視角。這些檔案由同一段錄影轉檔或以程式產生，相機原始素材目前只實測過 GoPro MAX2。
+
+**無法直接讀取** · `.osv`、`.insp`、GoPro MAX 的 `.360`、尚未測試的 MAX2 錄影模式，以及未拼接的雙魚眼影片。請先匯出拼接好的 2:1 檔案。
 
 ### 專案目錄
 

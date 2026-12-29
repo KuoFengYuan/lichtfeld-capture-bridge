@@ -282,11 +282,30 @@ For both paths, `dataset/` keeps the original export. Studio imports `enhanced/`
 | --- | --- |
 | Photos | At least two overlapping images taken from different positions. Use a consistent lens and number in capture order. JPEG tested. |
 | Video | Single-track MP4, MOV, MKV or AVI. H.264 MP4 tested. Use **Track video in Studio Capture** for native playback tracking. Studio manages this separate session and may download depth weights. |
-| 360 photos | Upright stitched 2:1 images in numeric order. Studio SLAM needs one extension and uses a video intermediate. |
-| 360 video | Upright stitched 2:1 video. Inspect the seam and confirm projection manually. |
+| 360 photos | Upright stitched 2:1 images from [any 360° camera](#360-cameras-and-formats), in numeric order. JPG, PNG, TIFF, BMP or WebP. Studio SLAM needs one extension and uses a video intermediate. |
+| 360 video | Upright stitched 2:1 video from [any 360° camera](#360-cameras-and-formats). Single-track MP4, MOV, MKV or AVI. Inspect the seam and confirm projection manually. |
 | GoPro MAX2 | Select **360 video** and a compatible dual-track `.360`. Choose the full recording or a time range. Local models can also take the first N samples. Custom providers start at the beginning. |
 | Insta360 X5 / X6 | Experimental `.insv` with calibration and companion files in place, **Studio SLAM** only. For model inference export a stitched MP4. |
 | COLMAP dataset | Select a root with `images/` and nonempty cameras, images and points3D tables in `sparse/0/` or `sparse/`, all text or all binary. |
+
+### 360° cameras and formats
+
+The plugin reads the stitched picture, not the camera model. If the camera or its app can export an equirectangular 2:1 file, you can use it.
+
+| Camera | Photos | Video |
+| --- | --- | --- |
+| GoPro MAX2 | 2:1 JPG. Set 360 Photo Format to JPG, not 36P. | Original `.360`, or a spherical MP4 from [GoPro Player](https://gopro.com/en/us/info/gopro-player) |
+| GoPro MAX | Same as MAX2 | Spherical MP4 from GoPro Player |
+| Insta360 X series | JPG [stitched in the camera](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/file-info/xmp), or `.insp` exported as JPG from Insta360 Studio | [2:1 (360° Panorama) export](https://onlinemanual.insta360.com/studio/en-us/operation-guide/file-management/instructions-for-vr-panoramic-video-editing-and-export) from Insta360 Studio. X5 and X6 `.insv` is experimental. |
+| DJI Osmo 360 | [2:1 JPEG](https://www.dji.com/360/specs) | The camera records `.osv`. Export a 2:1 MP4 from DJI Studio or DJI Mimo. |
+| RICOH THETA X | [2:1 JPEG](https://us.ricoh-imaging.com/product/theta-x/) | 2:1 MP4 |
+| Any other 360° camera | Stitched 2:1 image | Stitched 2:1 video |
+
+Export the full 360° view. A reframed clip shows only part of it and belongs under **Source → Video**.
+
+**Files we checked** · Photos as JPG, PNG, TIFF, BMP and WebP. Video as H.264 MP4 and MKV, 8-bit and 10-bit H.265, ProRes MOV and Motion JPEG AVI. A 15520 × 7760 photo also passed the view projection. These files were converted from one recording or generated. Among the cameras, only GoPro MAX2 has been tested with its own footage.
+
+**Not read directly** · `.osv`, `.insp`, GoPro MAX `.360`, untested MAX2 recording modes and unstitched dual-fisheye video. Export a stitched 2:1 file first.
 
 ### Project layout
 

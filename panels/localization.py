@@ -156,9 +156,12 @@ _ZH_TW = {
     "Set up prior-pose-refine and COLMAP first.": "請先設定 prior-pose-refine 和 COLMAP。",
     "Set up RoMa v2 and its local weights first.": "請先設定 RoMa v2 並備妥本機權重。",
     "Checkpoint": "本機權重檔",
-    "Select a sequence of upright, stitched 2:1 photos.": "請選擇方向正確、已拼接的 2:1 全景照片序列。",
-    "Choose stitched 2:1 video, MAX2 .360 or experimental INSV with Studio SLAM.":
-        "請選擇已拼接的 2:1 影片或 MAX2 .360。實驗性 INSV 支援限用 Studio SLAM。",
+    "Stitched 2:1 photos from any 360° camera, upright and in capture order.":
+        "任何 360° 相機拼接好的 2:1 照片都可以，畫面須保持水平並依拍攝順序編號。",
+    "A stitched 2:1 video from any 360° camera, or an original MAX2 .360.":
+        "任何 360° 相機拼接好的 2:1 影片都可以，也可直接選 MAX2 原始 .360。",
+    "Export a stitched 2:1 MP4 from your camera's app, then choose that file.":
+        "請先用相機的 App 匯出拼接好的 2:1 MP4，再選擇該檔案。",
     "MAX2 uses the first frames up to the limit. Check seams and available disk space.":
         "MAX2 從片頭取樣至指定上限。請檢查接縫及可用磁碟空間。",
     "Use approved weights for noncommercial research only.": "請使用已核准的權重，僅限非商業研究。",

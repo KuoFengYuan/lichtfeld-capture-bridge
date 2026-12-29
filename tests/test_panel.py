@@ -363,6 +363,20 @@ class PanelTests(unittest.TestCase):
                     getattr(self.lf, name).return_value = False
                 self.assertEqual(step("", can_build=True), "")
 
+    def test_any_stitched_360_video_is_accepted_and_raw_camera_files_name_the_export(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        view.mode = 3
+        view.confirmed["loopmap"] = True
+        for name in ("walk.mp4", "walk.MOV", "walk.mkv", "walk.avi", "walk.360", "walk.osv", "walk.lrv", "walk"):
+            for engine in ("studio", "loopmap"):
+                with self.subTest(name=name, engine=engine):
+                    view.source, view.engine = "/videos/" + name, engine
+                    view.controls(ui, flow, str)
+                    raw = name in ("walk.osv", "walk.lrv", "walk")
+                    self.assertEqual("Export a stitched 2:1 MP4" in view._actions["reason"], raw)
+                    self.assertEqual(view._actions["can_build"], not raw)
+
     def test_pose_refinement_is_the_default_until_it_is_turned_off(self):
         view, ui = self.plugin.CapturePanel(), self.form()
         chosen = []
@@ -393,7 +407,7 @@ class PanelTests(unittest.TestCase):
                 ("zh", 3, "studio", "請先安裝 · 模型環境、COLMAP、prior-pose-refine。也可以將重建強化設為關閉。")):
             with self.subTest(language=language):
                 view, tr = self.plugin.CapturePanel(), localization.translator(language)
-                view.mode, view.engine, view.source, view._pending = mode, engine, "/input", "build"
+                view.mode, view.engine, view.source, view._pending = mode, engine, "/input.mp4", "build"
                 view.confirmed["loopmap"] = True
                 view.controls(ui, flow, tr)
                 self.assertEqual((view._actions["reason"], view._actions["can_build"]), (reason, False))

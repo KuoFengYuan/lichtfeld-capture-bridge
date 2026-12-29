@@ -53,7 +53,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
     <td width="36%"><a href="docs/media/panel-360-photos.png"><img src="docs/media/panel-360-photos.png" alt="Folder of stitched 360° photos selected with LoopMap"></a></td>
     <td>
 
-1. **Export stitched photos** from your camera’s app. They must be upright, twice as wide as high (2:1) and numbered in capture order. Move between shots.
+1. **Export stitched photos** from your camera’s app. [Any 360° camera works](docs/setup.md#360-cameras-and-formats). Photos must be upright, twice as wide as high (2:1) and numbered in capture order. Move between shots.
 2. **Choose the folder.** Set **Source → 360 photos**, then click **Browse**.
 3. **Set Engine → LoopMap.** It uses every photo. The default, Studio SLAM, treats the photos as a video and keeps only some of them.
 4. **Keep Range → All photos.** Each photo becomes six views, so 100 photos give 600 views.
@@ -71,7 +71,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
     <td width="36%"><a href="docs/media/panel-360-video.png"><img src="docs/media/panel-360-video.png" alt="360° video selected with Studio SLAM and pose refinement"></a></td>
     <td>
 
-1. **Prepare one recording.** Use an original GoPro MAX2 `.360` or an upright, stitched 2:1 MP4 from any 360° camera.
+1. **Export one stitched video** from your camera’s app, upright and 2:1. [Any 360° camera works](docs/setup.md#360-cameras-and-formats), with MP4, MOV, MKV or AVI files. GoPro MAX2 recordings can skip the export: choose the original `.360`.
 2. **Choose the file.** Set **Source → 360 video**, then click **Browse**.
 3. **Keep Engine → Studio SLAM and Range → Full video.** It tracks the whole recording and needs no model weights.
 4. **Keep Enhancement → Pose refinement**, which adjusts the cameras after tracking.
