@@ -61,7 +61,7 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 - 僅實驗評分使用 [TorchVision 0.24.1](https://github.com/pytorch/vision/blob/v0.24.1/LICENSE)（BSD-3-Clause）的 [Mask R-CNN ResNet-50 FPN v2，COCO_V1](https://docs.pytorch.org/vision/0.24/models/generated/torchvision.models.detection.maskrcnn_resnet50_fpn_v2.html) 估計人物區域。權重、遮罩及私人錄影皆留在本機。
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). 背景程序改從本機載入模型並在三角化前篩選配對。編碼器另有授權條款。
 
-## 首頁動畫
+## 辦公室 360° 影片
 
 專案擁有者拍攝這段 173.7 秒的非公開 GoPro MAX2 影片。README 依 [LoopMap 條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)以 30 秒動畫展示短片段和渲染畫面，僅供非商業研究。原始影片、相機檔和訓練好的場景都留在本機。
 
@@ -83,10 +83,11 @@ GoPro Player 和 Insta360 Studio 各依原廠條款使用，外掛未內附或�
 
 ## 座椅區
 
-專案擁有者提供 100 張非公開室內實拍照片。16 秒動畫擷取重建後的場景，依上述 LoopMap 條款僅供非商業研究。原始照片、相機檔與訓練模型都留在本機。
+專案擁有者提供 100 張非公開室內實拍照片。30 秒的開頭動畫顯示重建點雲和渲染畫面，依上述 LoopMap 條款僅供非商業研究。原始照片、相機檔與訓練模型都留在本機。
 
 - 重建 · [Capture Bridge v0.2.0](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/2f1baeb4aa24db9cb6a8f1a9aca07665b8420b39)（GPL-3.0-or-later）、上述 Meta LoopMap 和 prior-pose-refine，以及 [COLMAP 6b5b1a85](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2)（BSD）。
-- 訓練與呈現 · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9)（GPL-3.0-or-later）、[gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059)（Apache-2.0）與 FFmpeg 6.1.1。動畫展示部分相機視錐與重建點雲，最後沿自訂路徑，以轉正的視角穿越精修後的 3DGS 場景。
+- 訓練與呈現 · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9)（GPL-3.0-or-later）、[gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059)（Apache-2.0）與 FFmpeg 6.1.1。
+- 開頭動畫 · 由 [LichtFeld Studio 1080732c8](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) 訓練場景，並以 [COLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1)（BSD）精修姿態。
 
 ## Wietrznia
 

@@ -158,7 +158,8 @@ The [README table](../README.md#results) comes from this test. Every scene used 
 - **Reconstruction** · One run per scene, empty cache, LoopMap with pose refinement on the GPU. Times include input checks, weight verification and export. Free GPU memory set the batch size: 96 views, or 64 for the corridor, because another program was using the GPU. The quarry fits in one batch. Peak GPU is the total in use, including 1.2–1.5 GB for the desktop.
 - **Training time** · One run on all views with seed 42, including loading and saving. MRNF, linear schedule, 15,000 steps, 1.4 million Gaussian cap, calibration correction off. Photos train at 1536 × 1152 with undistortion, 360° views at 1104 × 1104.
 - **Scores** · Separate runs with seeds 42–44, or 42 and 43 for the video. We held out one in eight photos, nine panoramas or twelve video timestamps, taken from the middle of each group. Each held-out 360° timestamp includes all six views. Their initial points were removed. PSNR averages the held-out images and seeds. Photos use a 1408 × 1024 center crop to leave out undistortion borders. SSIM and LPIPS come from Studio on valid pixels. The seeds of one scene differ by at most 0.38 dB. The camera operator walks along in every video timestamp and is not masked, which lowers the video score.
-- **Refinement** · The two models of the [opening animation](#readme-animation) used the same video images and split, seed 42 and a mask over the camera operator. LoopMap poses alone scored 25.66 dB / 0.890 / 0.264 (PSNR / SSIM / LPIPS) and refined poses scored 26.81 dB / 0.908 / 0.246, a gain of 1.15 dB.
+- **Refinement, photos** · The two seating area models of the [opening animation](#readme-animation) used the same images and split and seed 42. LoopMap poses alone scored 29.44 dB / 0.930 / 0.106 (PSNR / SSIM / LPIPS) and refined poses scored 33.15 dB / 0.960 / 0.081, a gain of 3.71 dB. The gain combines better poses, lens calibration and added SfM points.
+- **Refinement, 360° video** · The two models of the [office animation](#readme-animation) used the same video images and split, seed 42 and a mask over the camera operator. LoopMap poses alone scored 25.66 dB / 0.890 / 0.264 (PSNR / SSIM / LPIPS) and refined poses scored 26.81 dB / 0.908 / 0.246, a gain of 1.15 dB.
 - **Edges are harder** · The quarry was flown in six strips of eight photos. With the first photo of each strip held out instead, every test photo sits at a strip end. One run with that split scored 17.8 dB.
 - **Limits** · All images, including the held-out ones, informed camera poses. The scores measure how well views are reproduced, not metric accuracy. The panoramas are 0.07 s apart and the video samples 0.5 s apart, so their scores do not rank photos against video.
 
@@ -166,9 +167,11 @@ The sections below used earlier versions, other image sizes and other splits. Do
 
 ## README animation
 
-The opening animation uses the full 173.7 s MAX2 recording. The first part plays a few seconds from near its end. The second shows model depth as colored points in capture order with the refined camera path. The walk uses a new camera path through the trained scene. The comparison shows three held-out views, each model from its own camera pose. We picked them from the views that gained most. Over all 145 scored held-out views, mean PSNR of these two models rose from 25.66 to 26.81 dB.
+**Seating area, at the top** · The first part shows model depth as colored points in capture order with the refined camera path. The walk follows a smoothed path close to the photo positions, because views far from them show artifacts. The comparison shows close-ups of three held-out photos, each model from its own camera pose and turned level. We picked them from the seven photos that gained most. Refinement improved 12 of the 13 held-out photos and raised their mean PSNR from 29.44 to 33.15 dB. Both models trained on the other 87 photos for 15,000 steps with seed 42. The reconstruction is a repeat of the one in the table, which averages three seeds. [Credits](../THIRD_PARTY_NOTICES.md#seating-area)
 
-Both models were trained for 15,000 steps on the 1,914 training views with seed 42. A fixed mask hides the camera operator and the grip, so these models differ from the ones in other tests. The name signs in the office are blurred in every part. [Credits](../THIRD_PARTY_NOTICES.md#readme-animation)
+**Office, 360° video** · The animation uses the full 173.7 s MAX2 recording. The first part plays a few seconds from near its end. The second shows model depth as colored points in capture order with the refined camera path. The walk uses a new camera path through the trained scene. The comparison shows three held-out views, each model from its own camera pose. We picked them from the views that gained most. Over all 145 scored held-out views, mean PSNR of these two models rose from 25.66 to 26.81 dB.
+
+The two office models were trained for 15,000 steps on the 1,914 training views with seed 42. A fixed mask hides the camera operator and the grip, so these models differ from the ones in other tests. The name signs in the office are blurred in every part. [Credits](../THIRD_PARTY_NOTICES.md#office-360-video)
 
 ## Studio SLAM benchmark
 
@@ -383,7 +386,7 @@ The 137.5 s training time belongs to the 405-view run. It excludes both PSNR eva
 
 ## Seating area
 
-[Source and software versions](../THIRD_PARTY_NOTICES.md#seating-area) · 100 real 1920 × 1440 photos, in capture order. One uncached LoopMap run processed three overlapping batches of 96 views and registered all 100 cameras. CPU pose refinement matched 522 pairs, ran three rounds of triangulation and bundle adjustment, and added 25,312 SfM points to 160,000 LoopMap points. The animation follows the refined 100-view model.
+[Source and software versions](../THIRD_PARTY_NOTICES.md#seating-area) · 100 real 1920 × 1440 photos, in capture order. One uncached LoopMap run processed three overlapping batches of 96 views and registered all 100 cameras. CPU pose refinement matched 522 pairs, ran three rounds of triangulation and bundle adjustment, and added 25,312 SfM points to 160,000 LoopMap points.
 
 ### Time to a saved model
 

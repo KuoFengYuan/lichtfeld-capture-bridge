@@ -11,7 +11,7 @@ PREVIEWS = {
     "docs/media/corridor-881.webp": "85cc24d74ac319f7c0f6cdab4fa7cd952298a81d5357bbc3b58534fea3f0a771",
     "docs/media/demo-360.webp": "a53cc23e28c62580cc70a1fad0218a6d18f012fb58ae35beb2807ec759f9cad5",
     "docs/media/indoor-405.webp": "635a37d97e91f43a8be5155958d24d8c2a3bc7733b4d02e799ffed048c0c0564",
-    "docs/media/seating-100.webp": "832761c1437cf5fa795b6605a3c5cc7d63d70059a09d7c9c90568894d207539d",
+    "docs/media/seating-100.webp": "2ead520bb6cb5f04afed3fd07c7dbbf2993dbed07f1e32d122762479acf08f9d",
     "docs/media/wietrznia.webp": "43007b4319b09a489926faf733fb9f2b2e52ac262c980156bc87630797eaadc5",
 }
 GUIDES = {

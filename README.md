@@ -6,9 +6,9 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 **33.01 dB PSNR** on photos kept out of training · Seating area, 100 photos · Reconstructed in 1 min 16 s and trained in 2 min 38 s on an RTX 5070. This is the best of five scenes, which score from 23.93 to 33.01 dB. [All results](#results) · [Method](docs/design.md#benchmark)
 
-![A 360° video turns into camera poses and points, then a 3DGS scene to walk through, then the same views before and after pose refinement](docs/media/demo-360.webp)
+![100 photos turn into camera poses and points, then a 3DGS scene to walk through, then the same photos before and after pose refinement](docs/media/seating-100.webp)
 
-**One 173.7 s walk with a 360° camera** · [Any 360° camera works](docs/setup.md#360-cameras-and-formats). The walk through the scene follows a new camera path. The last part shows views kept out of training, before and after pose refinement. [How it was made](docs/design.md#readme-animation)
+**The seating area, from 100 photos to 3DGS** · The walk through the scene follows a new, smoothed camera path near the photos. The last part shows photos kept out of training, before and after pose refinement. [How it was made](docs/design.md#readme-animation)
 
 ## How to use
 
@@ -144,18 +144,18 @@ All five scenes ran with the same plugin version, computer and settings. **PSNR*
 - **Computer** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04
 - **Settings** · LoopMap with an empty cache, GPU pose refinement, then 15,000 MRNF steps with up to 1.4 million Gaussians. Reconstruct includes refinement. Train includes saving.
 - **Scoring** · Mean of three training seeds, or two for the 360° video. Photos are scored at 1408 × 1024 and 360° views at 1104 × 1104. All photos, including the test images, informed the camera poses.
-- **What refinement adds** · The two models in the opening animation scored 25.66 dB with LoopMap poses alone and 26.81 dB after pose refinement, on the same 145 test views with one training run each. A mask hides the camera operator there. The table includes them, so its video score is lower.
+- **What refinement adds** · The two models in the opening animation scored 29.44 dB with LoopMap poses alone and 33.15 dB after pose refinement, on the same 13 test photos. On the 360° video, refinement raised 25.66 dB to 26.81 dB with the camera operator masked. The table includes the operator, so its video score is lower. Each figure is one training run.
 - **Default for 360°** · Studio SLAM with pose refinement prepared the same video in 1 min 48 s, using 1,530 selected views. Its scores use other test views and are listed [separately](docs/design.md#360-refinement-benchmark).
 
 [Method, SSIM, LPIPS and memory](docs/design.md#benchmark) · [Tests of earlier versions](docs/design.md#studio-slam-benchmark)
 
-| [Corridor](docs/design.md#corridor) · 881 photos | [Seating area](docs/design.md#seating-area) · 100 photos |
+| [Corridor](docs/design.md#corridor) · 881 photos | [Office](docs/design.md#readme-animation) · 173.7 s of 360° video, [any 360° camera works](docs/setup.md#360-cameras-and-formats) |
 | :---: | :---: |
-| ![Corridor reconstruction, from camera poses to a walk through the trained 3DGS scene](docs/media/corridor-881.webp) | ![Seating area with the camera path, refined points and trained 3DGS scene](docs/media/seating-100.webp) |
+| ![Corridor reconstruction, from camera poses to a walk through the trained 3DGS scene](docs/media/corridor-881.webp) | ![A 360° video turns into camera poses and points, then a 3DGS scene to walk through, then the same views before and after pose refinement](docs/media/demo-360.webp) |
 | **[Quarry](docs/design.md#wietrznia) · 48 aerial photos · [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763)** | **[Indoor scan](docs/design.md#indoor-scan) · 405 photos, other computer** |
 | ![Six drone passes over a quarry, from camera poses to the trained 3DGS scene](docs/media/wietrznia.webp) | ![Indoor scan with the camera path, refined points and trained 3DGS room](docs/media/indoor-405.webp) |
 
-The four animations were recorded with earlier versions. Their models are not the ones in the table.
+The corridor, quarry and indoor animations were recorded with earlier versions. The office animation uses models with the camera operator masked. None of these four shows the models in the table.
 
 > **Disclaimer · Noncommercial research and experiments**
 >
