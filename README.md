@@ -4,7 +4,7 @@
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
-**33.01 dB PSNR** on photos kept out of training · [Seating area](docs/design.md#seating-area), 100 photos · Reconstructed in 1 min 16 s and trained in 2 min 38 s on an RTX 5070. This is the best of five scenes, which score from 23.93 to 33.01 dB. [All results](#results)
+**33.01 dB PSNR** on photos kept out of training · Seating area, 100 photos · Reconstructed in 1 min 16 s and trained in 2 min 38 s on an RTX 5070. This is the best of five scenes, which score from 23.93 to 33.01 dB. [All results](#results) · [Method](docs/design.md#benchmark)
 
 ![A 360° video turns into camera poses and points, then a 3DGS scene to walk through, then the same views before and after pose refinement](docs/media/demo-360.webp)
 
