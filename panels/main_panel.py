@@ -11,9 +11,9 @@ from ..models import ENGINES, VIEWS, default_limit, image_edge, missing_setup
 from ..providers import engines
 from ..reconstruction import adjacent_workspace
 from ..slam import SlamOptions
-from ..workflow import empty_project
+from ..workflow import PANEL_ID, empty_project
 from .estimate import CaptureEstimate, Sampling
-from .localization import guide_url, translator
+from .localization import GUIDES, guide_url, translator
 from .summary import activity, clock, empty_summary, summary
 
 
@@ -57,7 +57,7 @@ FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face 
 
 
 class CapturePanel(lf.ui.Panel):
-    id = "lichtfeld_capture_bridge.panel"
+    id = PANEL_ID
     label = "Capture Bridge"
     space = lf.ui.PanelSpace.MAIN_PANEL_TAB
     order = 210
@@ -638,12 +638,14 @@ class CapturePanel(lf.ui.Panel):
     def next_step(self, tr, mode, invalid, missing, confirmed):
         """Say what is left to do. Returns the text, whether it is a warning and the matching guide section."""
         if not self.source.strip():
-            return {"photos": tr("Choose a folder of overlapping photos."),
-                    "video": tr("Choose a video."),
-                    "panorama": tr("Choose a folder of stitched 360° photos."),
-                    "spherical": tr("Choose a 360° video."),
-                    "dataset": tr("Choose a COLMAP folder with images and sparse."),
-                    "videos": tr("Choose a folder of overlapping videos.")}[mode], False, "how-to-use"
+            text, section = {
+                "photos": (tr("Choose a folder of overlapping photos."), "photos"),
+                "video": (tr("Choose a video."), "video"),
+                "panorama": (tr("Choose a folder of stitched 360° photos."), "360-photos"),
+                "spherical": (tr("Choose a 360° video."), "360-video"),
+                "dataset": (tr("Choose a COLMAP folder with images and sparse."), "how-to-use"),
+                "videos": (tr("Choose a folder of overlapping videos."), "how-to-use")}[mode]
+            return text, False, section
         if invalid:
             return invalid, True, ""
         if missing:
@@ -684,8 +686,8 @@ class CapturePanel(lf.ui.Panel):
         track = mode == "video" and slam is None
         self._actions = dict(
             show_actions=True, can_build=ready, can_open=allowed, reason=reason, warning=warning,
-            guide_label={"": "", "how-to-use": tr("How to use"),
-                         "research-models": tr("Model terms")}.get(self._guide, tr("Installation guide")),
+            guide_label={"README": tr("How to use"), "THIRD_PARTY_NOTICES": tr("Model terms"),
+                         "docs/setup": tr("Installation guide")}[GUIDES[self._guide][0]] if self._guide else "",
             show_preview=interactive, show_track=track,
             submit_label=tr("Check dataset") if mode == "dataset" else tr("Reconstruct"),
             interactive_label=tr("Interactive · Studio Capture"), preview_label=tr("Live tracking"),

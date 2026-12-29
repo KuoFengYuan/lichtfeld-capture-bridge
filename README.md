@@ -6,45 +6,104 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 ## How to use
 
-[Install Capture Bridge](docs/setup.md#install) and open **Capture Bridge** in an empty Studio project. The panel follows **Source → Reconstruction → Train**.
+[Install Capture Bridge](docs/setup.md#install) first. Open an **empty project** in Studio and select the **Capture Bridge** tab on the right. Follow the guide for your source, then [reconstruct and train](#reconstruct-and-train).
+
+**Guides** · [Photos](#photos) · [Video](#video) · [360° photos](#360-photos) · [360° video](#360-video)
+
+### Photos
 
 <table>
-  <tr>
-    <th width="33%">Photos · LoopMap</th>
-    <th width="33%">360° video · LoopMap</th>
-    <th width="33%">Studio SLAM progress</th>
-  </tr>
   <tr valign="top">
-    <td><a href="docs/media/panel-guide.png"><img src="docs/media/panel-guide.png" alt="Photo folder with pose refinement enabled"></a></td>
-    <td><a href="docs/media/panel-video.png"><img src="docs/media/panel-video.png" alt="Full MAX2 recording with pose refinement, 348 panoramas and 2,088 estimated views"></a></td>
-    <td><a href="docs/media/panel-slam.png"><img src="docs/media/panel-slam.png" alt="SLAM progress, speed, remaining time and recent activity"></a></td>
+    <td width="36%"><a href="docs/media/panel-photos.png"><img src="docs/media/panel-photos.png" alt="Photo folder selected with LoopMap and pose refinement"></a></td>
+    <td>
+
+1. **Prepare a folder of photos** from one lens, numbered in capture order. Neighboring photos should overlap and be taken from different positions.
+2. **Choose the folder.** Set **Source → Photos**, then click **Browse**.
+3. **Keep Engine → LoopMap and Range → All photos.** For a quick test, choose **Frame limit** to use the first N photos.
+4. **Set Enhancement → Pose refinement** for sharper results. It needs at least three photos.
+5. **Tick Research use** after reading the [model terms](THIRD_PARTY_NOTICES.md#research-models). Leave **Checkpoint** blank if you installed the weights as described.
+6. **[Reconstruct and train](#reconstruct-and-train).**
+
+</td>
   </tr>
 </table>
 
-1. **Source and engine.** Choose an input below. For [LoopMap or VGGT-Omega](docs/setup.md#local-models), read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and confirm **Research use**.
-2. **Range and enhancement.** Start with all photos or the full video. With either local model, choose **Enhancement → Pose refinement** for any of the four inputs. [prior-pose-refine](docs/setup.md#pose-refinement) uses the images and predicted path directly.
-3. **Reconstruct.** Studio loads the result in the same empty project. If you switch projects, open an empty project and click **Import dataset**.
-4. **Inspect and train.** Check camera coverage and points. For OPENCV cameras, click **Enable Undistort** if prompted. Click **Start training** when ready. The result shows preparation, import, training and total time. [Compare all four inputs](docs/design.md#capture-bridge-040)
+### Video
 
-| Source | Input | Sampling with local models |
-| --- | --- | --- |
-| Photos | JPGs or other photos in capture order | All or first N photos |
-| Video | One regular recording | Full video, time range or N frames at the selected rate |
-| 360 photos | Stitched 2:1 images | All or first N panoramas, six views each |
-| 360 video | Stitched 2:1 video or MAX2 `.360` | Same video controls, six views per frame or eight with MAX2 seam avoidance |
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-video.png"><img src="docs/media/panel-video.png" alt="Regular video selected with a sampling rate of two frames per second"></a></td>
+    <td>
 
-**Panoramas open with [Studio SLAM](docs/setup.md#studio-slam)**. Select **LoopMap** for direct pose prediction. It splits sequences above 96 views into overlapping batches and exports each view once. [Sampling and batch estimates](docs/setup.md#select-a-range)
+1. **Record one continuous video** with a regular lens, such as an MP4. Move slowly around the scene to keep frames sharp and overlapping.
+2. **Choose the file.** Set **Source → Video**, then click **Browse**.
+3. **Choose the part to use.** **Full video** takes everything. **Time range** takes the seconds you enter, and 0 for **End** means the end of the video.
+4. **Set Sample FPS.** The default takes 2 frames per second, so one minute gives about 120 views. Raise it if you moved quickly.
+5. **Set Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**.
+6. **[Reconstruct and train](#reconstruct-and-train).**
 
-**Studio SLAM on MAX2** · 173.7 s · 2K at 10 fps · RTX 5070. Median time to a training dataset fell from 88.09 s to **67.42 s** over three runs per path. Intermediate files used 78.5% less space. [View counts, PSNR and hardware](docs/design.md#studio-slam-benchmark)
+</td>
+  </tr>
+</table>
 
-**360° pose refinement** · [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) on the same 173.7 s recording. Mean PSNR over three training seeds. Compare within each row. All views informed reconstruction. Held-out views were excluded from 3DGS training.
+### 360° photos
 
-| Engine | Held out | Original | Refined | Extra prep |
-| --- | ---: | ---: | ---: | ---: |
-| [LoopMap](docs/design.md#loopmap-360-benchmark) | 174 views | 23.385 dB | **24.056 dB** | 152.7 s |
-| [Studio SLAM](docs/design.md#360-refinement-benchmark) | 138 views | 23.390 dB | **23.852 dB** | 40.8 s |
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-360-photos.png"><img src="docs/media/panel-360-photos.png" alt="Folder of stitched 360° photos selected with LoopMap"></a></td>
+    <td>
 
-[29 unseen timestamps](docs/design.md#loopmap-360-benchmark) · We excluded these frames from reconstruction and training. With interpolated poses, LoopMap scored 19.804 → 19.764 dB and LPIPS changed from 0.305 to 0.298 (lower is better).
+1. **Export stitched photos** from your camera’s app. They must be upright, twice as wide as high (2:1) and numbered in capture order. Move between shots.
+2. **Choose the folder.** Set **Source → 360 photos**, then click **Browse**.
+3. **Set Engine → LoopMap.** The default, Studio SLAM, joins the photos into a video first, so use it only for photos taken close together.
+4. **Keep Range → All photos.** Each photo becomes six views, so 100 photos give 600 views.
+5. **Set Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**. Training then uses images cut from your original photos, up to 1,104 px per view.
+6. **[Reconstruct and train](#reconstruct-and-train).**
+
+</td>
+  </tr>
+</table>
+
+### 360° video
+
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-360-video.png"><img src="docs/media/panel-360-video.png" alt="360° video selected with Studio SLAM and pose refinement"></a></td>
+    <td>
+
+1. **Prepare one recording.** Use an original GoPro MAX2 `.360` or an upright, stitched 2:1 MP4 from any 360° camera.
+2. **Choose the file.** Set **Source → 360 video**, then click **Browse**.
+3. **Keep Engine → Studio SLAM and Range → Full video.** It tracks the whole recording and needs no model weights.
+4. **Set Enhancement → Pose refinement** to adjust the cameras after tracking.
+5. **To use LoopMap instead**, switch **Engine**, keep **Sample FPS** at 2 and tick **Research use**. Each sampled frame gives six views. **Avoid seams** hides the stitch lines of a MAX2 `.360`.
+6. **[Reconstruct and train](#reconstruct-and-train).**
+
+</td>
+  </tr>
+</table>
+
+### Reconstruct and train
+
+These steps are the same for every source.
+
+<table>
+  <tr>
+    <th width="50%">Reconstruct</th>
+    <th width="50%">Check and train</th>
+  </tr>
+  <tr valign="top">
+    <td><a href="docs/media/panel-progress.png"><img src="docs/media/panel-progress.png" alt="Reconstruction progress with the current step, elapsed time and recent activity"></a></td>
+    <td><a href="docs/media/panel-ready.png"><img src="docs/media/panel-ready.png" alt="Imported scene ready to train, with view count and preparation time"></a></td>
+  </tr>
+</table>
+
+1. **Click Reconstruct** and keep the empty project open. The card shows the current step and elapsed time. The result opens by itself. If you switched projects, open an empty one and click **Import dataset**.
+2. **Check the result** in the 3D view. The cameras should follow your path and the points should resemble the scene. If the panel asks for lens correction, click **Enable Undistort**.
+3. **Click Start training.** The panel then shows the total time and splat count. **Files** shows where the project is stored.
+
+**Reconstruct is grayed out?** The line above it says what is missing, and the button below that line opens the matching guide.
+
+**Other sources** · An existing COLMAP dataset, several clips of one scene and Insta360 `.insv` files are covered in the [input guide](docs/setup.md#inputs).
 
 <details>
 <summary><strong>Panel settings and defaults</strong></summary>
@@ -63,6 +122,19 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 </details>
 
 [Compare tools](README.md#tool-guide) · [Manage disk space and reuse batches](docs/setup.md#select-a-range)
+
+### 360° benchmarks
+
+**Studio SLAM on MAX2** · 173.7 s · 2K at 10 fps · RTX 5070. Median time to a training dataset fell from 88.09 s to **67.42 s** over three runs per path. Intermediate files used 78.5% less space. [View counts, PSNR and hardware](docs/design.md#studio-slam-benchmark)
+
+**360° pose refinement** · [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) on the same 173.7 s recording. Mean PSNR over three training seeds. Compare within each row. All views informed reconstruction. Held-out views were excluded from 3DGS training.
+
+| Engine | Held out | Original | Refined | Extra prep |
+| --- | ---: | ---: | ---: | ---: |
+| [LoopMap](docs/design.md#loopmap-360-benchmark) | 174 views | 23.385 dB | **24.056 dB** | 152.7 s |
+| [Studio SLAM](docs/design.md#360-refinement-benchmark) | 138 views | 23.390 dB | **23.852 dB** | 40.8 s |
+
+[29 unseen timestamps](docs/design.md#loopmap-360-benchmark) · We excluded these frames from reconstruction and training. With interpolated poses, LoopMap scored 19.804 → 19.764 dB and LPIPS changed from 0.305 to 0.298 (lower is better).
 
 ## Reconstruction examples
 

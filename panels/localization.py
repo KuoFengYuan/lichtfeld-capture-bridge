@@ -7,6 +7,10 @@ SITE = "https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/main/"
 # English heading anchor: page and matching heading anchor in the Traditional Chinese version.
 GUIDES = {
     "how-to-use": ("README", "使用步驟"),
+    "photos": ("README", "照片"),
+    "video": ("README", "影片"),
+    "360-photos": ("README", "360-照片"),
+    "360-video": ("README", "360-影片"),
     "research-models": ("THIRD_PARTY_NOTICES", "研究模型"),
     "local-models": ("docs/setup", "本機模型"),
     "local-checkpoints": ("docs/setup", "本機權重"),

@@ -343,7 +343,12 @@ class PanelTests(unittest.TestCase):
 
             with self.subTest(language=language):
                 view.source, view.confirmed = "", {}
-                self.assertIn(how, step("how-to-use"))
+                for view.mode, section in ((1, "video"), (2, "360-photos"), (3, "360-video"), (4, "how-to-use"),
+                                           (0, "photos")):
+                    text = step(section)
+                    self.assertEqual(view._header["guide_label"], tr("How to use"))
+                self.assertIn(how, text)
+                view.engine, view.enhancement = "loopmap", "refine"
                 view.source = "/photos"
                 self.missing.return_value = ("python", "loopmap")
                 self.assertEqual(step("local-models", warning=True), install)
@@ -383,7 +388,8 @@ class PanelTests(unittest.TestCase):
                     self.assertTrue(page.startswith(localization.SITE))
                     text = (ROOT / page.removeprefix(localization.SITE)).read_text(encoding="utf-8")
                     titles = re.findall(r"^#{1,6} (.+)$", text, re.M)
-                    self.assertIn(unquote(anchor), {title.lower().replace(" ", "-") for title in titles})
+                    self.assertIn(unquote(anchor), {
+                        re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles})
 
     def test_running_job_says_where_the_result_will_open(self):
         view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()

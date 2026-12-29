@@ -14,12 +14,18 @@ PREVIEWS = {
     "docs/media/wietrznia.webp": "43007b4319b09a489926faf733fb9f2b2e52ac262c980156bc87630797eaadc5",
 }
 GUIDES = {
-    "docs/media/panel-guide.png": "6ebd43ea520909a1482b73cefb1fcde64a57a4e9bcdef0819a0d95c9fd39e8d8",
-    "docs/media/panel-guide.zh-TW.png": "b89791f841dc3347761af2960ac19813992ef1c348101235c6e63de75462a217",
-    "docs/media/panel-video.png": "cf357994a281c9c476b69846c7b4f95088e62b9003dcfffb1e2548f75f9a4cd1",
-    "docs/media/panel-video.zh-TW.png": "25d3c799118f70e5b0ece2d0816f973b451533eb8639080d3d4a794226ffeaf9",
-    "docs/media/panel-slam.png": "06a5908ae467ace5e82738301dbcd96c1fd24a99c1f4ffa8e2c39789906f3385",
-    "docs/media/panel-slam.zh-TW.png": "30724777d63053d381bf4ba92be2ca412f64f5bd597a65d94a2f76649e76f69e",
+    "docs/media/panel-photos.png": "b8162c56d9b2386df54910dad20796978be8aabf83a548230fa9792915bf6cf4",
+    "docs/media/panel-photos.zh-TW.png": "068d4fe41bcfc8ca681cdac2fdc00230194710733a0697f164409a02f020b6b4",
+    "docs/media/panel-video.png": "aa8e86977c5f3a4d86dcd36f9f7bef4c0b2283f46a02e5b20ae1a8b1ae15ea86",
+    "docs/media/panel-video.zh-TW.png": "8fcb3c95d53631415dde5337fb053e37d587b6a24e080a972b520e488c6d38ff",
+    "docs/media/panel-360-photos.png": "f5d7153c20ed420ca9497150d646da763003182e1c0944a546c608a49c27159f",
+    "docs/media/panel-360-photos.zh-TW.png": "a9f13112bfc5e52232de86f341e9ab91e13cf95d937dd85a0df97795e8225d83",
+    "docs/media/panel-360-video.png": "b67e9dccf245a9486650cad425b143be771d4115c61496756df6be8d3b0467a5",
+    "docs/media/panel-360-video.zh-TW.png": "b0d206ce1834e5a28c390de25aee9064e4cc7d6a59d6ae27cae917fba9590d83",
+    "docs/media/panel-progress.png": "c270cb3c6f8f5b17857a19487eebec71143871041607db2086c56099c60c6097",
+    "docs/media/panel-progress.zh-TW.png": "8dc315e27e0913c28e982edf5cad390b55d8fdf4234745d97c38fd80052cf861",
+    "docs/media/panel-ready.png": "b6ba7685c362c94306f050d8bd967cb8622a89e65247ec12e1300d419c2abc45",
+    "docs/media/panel-ready.zh-TW.png": "421c175b22b95fd07b356d3765cd1a9e9eed93e3c2decc59538a664bc0f08a6b",
 }
 FILES = (
     *GUIDES,
