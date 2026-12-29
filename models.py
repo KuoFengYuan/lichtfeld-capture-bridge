@@ -164,6 +164,14 @@ def missing_setup(mode, engine, enhancement="none", checkpoint="", source=""):
     return tuple(missing)
 
 
+def refinement_failure(error):
+    """A short reason for the panel. Failed commands name their log."""
+    if isinstance(error, InsufficientSupport):
+        return "Too few reliable matches"
+    log = re.search(r"failed\. See (.+)$", str(error))
+    return f"Refinement failed · {Path(log[1]).name if log else error}"
+
+
 def _refined(job, python, resource, native, cancel, status, run_command):
     """Return the refined dataset. If refinement cannot finish, say why and keep the model's own poses."""
     try:
@@ -177,14 +185,10 @@ def _refined(job, python, resource, native, cancel, status, run_command):
         return job / "refined/dataset"
     except InterruptedError:  # Cancelling is not a failed refinement.
         raise
-    except InsufficientSupport:
-        reason = "Too few reliable matches"
-    except (OSError, RuntimeError, ValueError) as error:
-        log = re.search(r"failed\. See (.+)$", str(error))
-        reason = f"Refinement failed · {Path(log[1]).name if log else error}"
-    if cancel.is_set():
-        raise InterruptedError("Cancelled")
-    status(f"Kept original poses · {reason}")
+    except (InsufficientSupport, OSError, RuntimeError, ValueError) as error:
+        if cancel.is_set():
+            raise InterruptedError("Cancelled") from error
+        status(f"Kept original poses · {refinement_failure(error)}")
     return job / "dataset"
 
 

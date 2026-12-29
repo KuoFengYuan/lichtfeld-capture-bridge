@@ -786,6 +786,9 @@ class PanelTests(unittest.TestCase):
         view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
         self.assertEqual(view._header["caption"], "已精修姿態 · LoopMap 補點 4,321 個")
         self.assertEqual((view._header["value1"], view._header["value3"]), ("96", "0.95 px"))
+        flow.reconstruction_summary = {"Kept original face poses": "Refinement failed · matching.log"}
+        view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+        self.assertEqual(view._header["caption"], "沿用原始姿態 · 精修失敗 · matching.log")
         flow.reconstruction_summary = {"Kept original face poses": "", "LoopMap skipped": "Insufficient depth agreement"}
         view.update_summary(flow, str)
         self.assertEqual(view._header["caption"], "Kept original face poses · LoopMap skipped")

@@ -156,7 +156,7 @@ For Studio SLAM, export at least six panoramas. **Pose refinement** needs [1,000
 
 For both paths, `dataset/` keeps the original export. Studio imports `enhanced/` only if corrections or seeds pass validation. Both use the same PINHOLE views. After a LoopMap or VGGT-Omega refinement, those in `enhanced/` have more pixels. Original depth maps stay with the original poses. Copy either path under **Files**. Check `fusion.json` for changes, skips and timings. Diagnostics are in `setup.log`, `enhancement.log` and `refined/work/`. [Method](design.md#panoramas) · [SLAM measurements](design.md#360-refinement-benchmark)
 
-**Kept original face poses · Correction too large** means the original reconstruction is still available to inspect and train. With 18 consecutive MAX2 panoramas at 15 fps, the median position change across 80 eligible views was 20.7% of the median distance between frames. The [20% limit](../worker/prior.py) preserved all 108 original views. To retry, choose a longer section with camera movement and overlapping views.
+**Kept original face poses · Correction too large** means the original reconstruction is still available to inspect and train. With 18 consecutive MAX2 panoramas at 15 fps, the median position change across 80 eligible views was 20.7% of the median distance between frames. The [20% limit](../worker/prior.py) preserved all 108 original views. To retry, choose a longer section with camera movement and overlapping views. **Refinement failed** means that a program stopped, for example COLMAP. The panel names the log to check in `refined/work/` or `enhancement.log`. **LoopMap points** are still added if you chose them and that step works.
 
 ## Inputs
 

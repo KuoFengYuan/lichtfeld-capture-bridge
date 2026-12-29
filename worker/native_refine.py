@@ -188,7 +188,7 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
                 run_command(args, log, cancel, status=status)
         except RuntimeError as error:
             # COLMAP and the helper explicitly reject underconstrained solutions.
-            # Installation, I/O and execution failures must still reach the user.
+            # Name the log of any other failure. The caller keeps the original poses either way.
             if name in ("align", "restore"):
                 text = log.read_text(encoding="utf-8", errors="replace")
                 if ((name == "align" and "=> Alignment failed" in text)
