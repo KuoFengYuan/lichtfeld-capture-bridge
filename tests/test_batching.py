@@ -542,7 +542,7 @@ class NativeRefine(unittest.TestCase):
                 (log.parent / "pairs.json").write_text(json.dumps(pairs))
             elif log.stem.startswith("triangulate_"):
                 tri = Path(cmd[cmd.index("--output_path") + 1])
-                (tri / "points3D.bin").write_bytes(struct.pack("<Q", points))
+                (tri / "points3D.bin").write_bytes(b"" if points is None else struct.pack("<Q", points))
             elif log.stem == "verify":
                 log.write_text("Registered images: 100\n")
             if fail and log.stem == fail[0] and len(self.commands[log.stem]) == 1:
@@ -624,6 +624,9 @@ class NativeRefine(unittest.TestCase):
             with self.subTest(panorama=panorama), self.assertRaises(InsufficientSupport):
                 self.simulate(panorama=panorama, points=19)
             self.assertNotIn("ba_0", self.commands)
+            # A full disk can leave an empty file without an error from COLMAP.
+            with self.subTest(panorama=panorama), self.assertRaisesRegex(ValueError, "disk space"):
+                self.simulate(panorama=panorama, points=None)
             for step, text in (("align", "=> Alignment failed"),
                                ("restore", "restore-prior-poses: only 2 frames have at least 20 observations")):
                 with self.subTest(panorama=panorama, step=step):

@@ -115,6 +115,7 @@ _ZH_TW = {
     "Kept original face poses": "沿用原始姿態",
     "Kept original poses": "沿用原始姿態",
     "Refinement failed": "精修失敗",
+    "COLMAP wrote an incomplete model. Check the disk space.": "COLMAP 寫出的模型不完整，請檢查磁碟空間",
     "Needs at least three views": "至少需要三張影像",
     "Export at least six panoramas": "請至少匯出六個全景時間點",
     "Too little camera movement": "相機位移不足",

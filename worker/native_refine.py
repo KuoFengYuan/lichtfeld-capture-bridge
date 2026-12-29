@@ -252,8 +252,11 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
               label=f"Triangulating points · {progress}")
         # A view needs at least 20 distinct observations to qualify.
         with (tri / "points3D.bin").open("rb") as stream:
-            if struct.unpack("<Q", stream.read(8))[0] < 20:
-                raise InsufficientSupport
+            count = stream.read(8)
+        if len(count) < 8:  # COLMAP can exit normally after the disk filled up.
+            raise ValueError("COLMAP wrote an incomplete model. Check the disk space.")
+        if struct.unpack("<Q", count)[0] < 20:
+            raise InsufficientSupport
         stage(f"ba_{i}", colmap, "bundle_adjuster", "--input_path", tri, "--output_path", bundle,
               "--BundleAdjustmentCeres.max_num_iterations", 15,
               gpu_flag="--BundleAdjustmentCeres.use_gpu", label=f"Refining poses · {progress}")

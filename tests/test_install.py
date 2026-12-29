@@ -37,8 +37,8 @@ class InstallTests(unittest.TestCase):
     def setup(self, *arguments, colmap="/usr/bin/colmap"):
         output = io.StringIO()
         output.reconfigure = lambda **_: None
-        with (patch.object(install, "run", self.run_command), patch.object(install, "colmap_works", lambda path: path == colmap),
-              patch.object(install.shutil, "which", lambda name: "/usr/bin/" + name),
+        with (patch.object(install, "run", self.run_command), patch.object(install, "colmap_works", lambda path: str(path) == colmap),
+              patch.object(install.shutil, "which", lambda name: None if "missing" in name else "/usr/bin/" + name),
               patch.object(install, "fetch", lambda url, digest, target: target.touch()),
               patch.object(install, "verify", lambda path, *_: any("hf download" in c or "hf.exe download" in c
                                                                    for c in self.commands)),
@@ -99,21 +99,30 @@ class InstallTests(unittest.TestCase):
 
     def test_an_unusable_environment_is_moved_and_a_repairable_one_is_kept(self):
         folder = self.share / "venv"
-        for fail, moved in (((), False), (("-m pip --version",), False),
-                            (("-m pip --version", "ensurepip"), True), (("-m pip --version", "version_info"), True)):
-            with self.subTest(fail=fail):
+        def command(*parts, quiet=False, **options):
+            result = self.run_command(*parts, **options)
+            # A repair makes the second pip check succeed.
+            if "ensurepip" in parts and result and repaired:
+                self.fail = ()
+            return result
+
+        for fail, repaired, moved in (((), False, False), (("-m pip --version",), True, False),
+                                      (("-m pip --version",), False, True),
+                                      (("-m pip --version", "ensurepip"), False, True),
+                                      (("-m pip --version", "version_info"), False, True)):
+            with self.subTest(fail=fail, repaired=repaired):
                 folder.mkdir(parents=True, exist_ok=True)
                 (folder / "own-package").touch()
                 self.commands.clear()
                 self.fail = fail
-                with (patch.object(install, "run", self.run_command), patch.object(install, "find_spec", return_value=True),
+                with (patch.object(install, "run", command), patch.object(install, "find_spec", return_value=True),
                       redirect_stdout(io.StringIO()) as output):
                     install.environment()
                 self.assertEqual(any("-m venv" in line for line in self.commands), moved)
                 kept = [path for path in self.share.glob("venv-old-*") if str(path) in output.getvalue()]
                 self.assertEqual(len(kept), moved)
                 self.assertTrue(((kept or [folder])[0] / "own-package").is_file())
-        self.assertEqual(len(list(self.share.glob("venv-old-*"))), 2)
+        self.assertEqual(len(list(self.share.glob("venv-old-*"))), 3)
 
     def colmap_folder(self):
         """A copy from an earlier installation, at the path the plugin prefers."""
@@ -185,6 +194,26 @@ class InstallTests(unittest.TestCase):
             with patch.dict(install.os.environ, {"CAPTURE_BRIDGE_COLMAP": value}):
                 _, text = self.setup()
             self.assertEqual("CAPTURE_BRIDGE_COLMAP is set to /other/colmap" in text, bool(value))
+
+    def test_an_environment_variable_the_plugin_cannot_use_is_not_ready(self):
+        weights = self.share.parent / "weights"
+        file = weights / "loopmap" / install.MODELS["loopmap"][2]
+        file.parent.mkdir(parents=True)
+        file.touch()
+        missing = str(self.share.parent / "missing")
+        for variable, value, options, ready in (
+                ("CAPTURE_BRIDGE_WEIGHTS", str(weights), (), True), ("CAPTURE_BRIDGE_WEIGHTS", missing, (), False),
+                ("CAPTURE_BRIDGE_WEIGHTS", str(weights), ("--model", "vggt-omega"), False),
+                ("CAPTURE_BRIDGE_WEIGHTS", missing, ("--slam-only",), True),
+                ("CAPTURE_BRIDGE_COLMAP", "/usr/bin/colmap", (), True), ("CAPTURE_BRIDGE_COLMAP", missing, (), False),
+                ("CAPTURE_BRIDGE_PYTHON", sys.executable, (), True), ("CAPTURE_BRIDGE_PYTHON", missing, (), False),
+                ("CAPTURE_BRIDGE_REFINE", missing, (), False)):
+            with (self.subTest(variable=variable, value=value, options=options),
+                  patch.dict(install.os.environ, {variable: value})):
+                code, text = self.setup(*options)
+                self.assertEqual(code, not ready, text)
+                self.assertEqual(f"Not ready: {variable}. The plugin cannot use {value}" in text, not ready)
+                self.assertEqual("All set" in text, ready)
 
     def test_a_failed_command_explains_itself_only_when_asked(self):
         for explain in (True, False):
