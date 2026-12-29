@@ -325,9 +325,34 @@ class CaptureTests(unittest.TestCase):
             result = jobs._enhance_panorama((["python", "-I", "worker"], None, "helper"), source,
                                             self.root, None, self.cancel, self.status, engine="loopmap")
             self.assertEqual(result, source)
-            self.assertFalse(refine.call_args.kwargs["match_dir"].parent.exists())
+            self.assertFalse(refine.call_args.kwargs["view_dir"].parent.exists())
             self.assertTrue(refine.call_args.kwargs["panorama"])
             self.status.assert_any_call("Kept original face poses · Too few reliable matches")
+
+    def test_larger_faces_reach_the_worker_only_after_refinement_and_only_if_projected(self):
+        native = importlib.import_module(pkg.__name__ + ".worker.native_refine")
+        source = self.root / "dataset"
+        source.mkdir()
+        commands = []
+
+        def stop(cmd, log, cancel, status):
+            commands.append(cmd)
+            raise InterruptedError("Cancelled")
+
+        def refine(*args, view_dir, **options):
+            for folder in folders:
+                (view_dir / folder).mkdir(parents=True)
+            return "aligned"
+
+        for folders in (("matching", "training"), ("matching",), ()):
+            with (self.subTest(folders=folders), patch.object(jobs, "run_command", side_effect=stop),
+                  patch.object(jobs, "_prior_skip_reason", return_value=None),
+                  patch.object(native, "refine", side_effect=refine), self.assertRaises(InterruptedError)):
+                jobs._enhance_panorama((["python", "-I", "worker"], None, "helper"), source,
+                                       self.root, None, self.cancel, self.status, engine="loopmap")
+        for command, folder in zip(commands, ("training", "matching")):
+            self.assertEqual(command[command.index("--views") + 1], str(Path(command[4]) / "views" / folder))
+        self.assertNotIn("--views", commands[2])
 
     def test_unverified_or_cancelled_panorama_output_is_never_published(self):
         capture = media.Capture(self.file, panorama=True)

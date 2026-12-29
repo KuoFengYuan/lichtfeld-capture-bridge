@@ -792,7 +792,7 @@ class PanelTests(unittest.TestCase):
         events = ("Checking source", "Checking panorama worker", "Verifying local model weights",
                   "Sampling panoramas", "Checking GPU memory", "Checking image overlap", "Processing section",
                   "LoopMap batch", "Reusing batch", "LoopMap batch", "Loading model on GPU",
-                  "Aligning batches", "Exporting COLMAP dataset", "Preparing faces for matching",
+                  "Aligning batches", "Exporting COLMAP dataset", "Preparing high-resolution faces",
                   "Extracting features", "Selecting overlapping views", "Matching features",
                   "Triangulating points", "Refining poses", "Triangulating points", "Checking refined poses",
                   "Saving enhanced dataset", "Validating COLMAP dataset", "Poses refined")

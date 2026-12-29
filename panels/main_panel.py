@@ -34,7 +34,7 @@ MODEL_STEPS = (
 )
 ENHANCEMENT_STEPS = {
     "refine": (
-        ("Preparing the pose prior", "Preparing high-resolution photos", "Preparing faces for matching"),
+        ("Preparing the pose prior", "Preparing high-resolution photos", "Preparing high-resolution faces"),
         ("Extracting features",),
         ("Selecting overlapping views", "Matching features"),
         ("Refining poses and triangulating points", "Triangulating points", "Refining poses"),

@@ -16,6 +16,7 @@ if __name__ == "__main__":
 
 import cv2
 import numpy as np
+from PIL import Image
 import pycolmap
 
 from worker.calibration import calibrate
@@ -37,7 +38,17 @@ def _depth(rig, checkpoint):
         return np.empty((0, 6)), dict(added=0, reason="gpu_memory")
 
 
-def write_dataset(model, rig, poses, points, source, output):
+def _use_larger_views(model, rig, views):
+    """Match every camera to larger images of the same faces. Poses and points do not change."""
+    if {path.name for path in views.iterdir()} != {path.name for path in rig.paths.ravel()}:
+        raise ValueError("Incomplete high-resolution faces.")
+    with Image.open(views / rig.paths[0, 0].name) as image:
+        width, height = image.size
+    for camera in model.cameras.values():
+        camera.rescale(width, height)
+
+
+def write_dataset(model, rig, poses, points, source, output, views=None):
     """Write only to a parent-owned temporary directory. Keep the source model intact."""
     initial = model.num_points3D()
     if poses is not None:
@@ -50,6 +61,8 @@ def write_dataset(model, rig, poses, points, source, output):
             image.frame.set_cam_from_world(image.camera_id, pose)
     if not np.isfinite(points).all():
         raise ValueError("Non-finite seed points.")
+    if views:
+        _use_larger_views(model, rig, views)
     track = pycolmap.Track()
     for row in points:
         model.add_point3D(row[:3], track, row[3:].astype(np.uint8))
@@ -60,10 +73,13 @@ def write_dataset(model, rig, poses, points, source, output):
     if (not saved.is_valid() or saved.num_reg_images() != rig.paths.size
             or saved.num_points3D() != initial + len(points)):
         raise ValueError("Failed to verify the refined COLMAP model.")
-    shutil.copytree(source / "images", output / "images")
+    if views:
+        views.rename(output / "images")
+    else:
+        shutil.copytree(source / "images", output / "images")
 
 
-def enhance(source, scratch, checkpoint=None, aligned=None, skip_prior=None):
+def enhance(source, scratch, checkpoint=None, aligned=None, skip_prior=None, views=None):
     cv2.setNumThreads(1)
     model = pycolmap.Reconstruction(source / "sparse/0")
     projected = (source / "captures.json").is_file()
@@ -95,7 +111,8 @@ def enhance(source, scratch, checkpoint=None, aligned=None, skip_prior=None):
     result["enhanced"] = poses is not None or len(points) > 0
     if result["enhanced"]:
         report("Saving enhanced dataset")
-        write_dataset(model, rig, poses, points, source, scratch / "dataset")
+        write_dataset(model, rig, poses, points, source, scratch / "dataset", views)
+        result["training_edge"] = next(iter(model.cameras.values())).width
         if projected:
             # Preserve nominal view directions. Predicted depths stay with their original cameras.
             shutil.copyfile(source / "captures.json", scratch / "dataset/captures.json")
@@ -118,6 +135,7 @@ if __name__ == "__main__":
         prior.add_argument("--skip-prior", choices=(
             "too_few_groups", "too_few_captures", "insufficient_points", "insufficient_motion", "insufficient_support"))
         parser.add_argument("--checkpoint")
+        parser.add_argument("--views", type=Path, help="Larger images of the same faces, moved into the dataset")
         args = parser.parse_args()
         info = enhance(**vars(args))
         (args.scratch / "fusion.json").write_text(json.dumps(info, indent=2, allow_nan=False) + "\n", encoding="utf-8")

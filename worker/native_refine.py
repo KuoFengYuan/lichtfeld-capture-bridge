@@ -23,6 +23,11 @@ else:
     from .image_io import write_images
 
 
+# Largest panorama faces for SIFT and for the refined training images.
+MATCHING_EDGE = 768
+TRAINING_EDGE = 1104
+
+
 class InsufficientSupport(Exception):
     """Optional virtual camera refinement did not constrain enough poses."""
 
@@ -92,8 +97,11 @@ def _prior_path(job, panorama):
     return source if panorama and not (source / "images.txt").is_file() else job / "prior/sparse/0"
 
 
-def refine(job, python, helper, cancel, status, run_command, *, panorama=False, match_dir=None):
-    """Launch each stage separately so the host can cancel the active child."""
+def refine(job, python, helper, cancel, status, run_command, *, panorama=False, view_dir=None):
+    """Launch each stage separately so the host can cancel the active child.
+
+    view_dir receives larger panorama faces for project_views. The caller owns it.
+    """
     colmap = shutil.which("colmap")
     if not colmap:
         raise ValueError("Set up prior-pose-refine and COLMAP first.")
@@ -172,11 +180,11 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
         prior.mkdir(parents=True)
         stage("convert", colmap, "model_converter", "--input_path", job / "dataset/sparse/0",
               "--output_path", prior, "--output_type", "BIN")
-    if panorama and match_dir is not None:
+    if panorama and view_dir is not None:
         # The caller's temporary directory is removed on success, failure or cancellation.
-        stage("project", *local, "project", job, match_dir)
-        if match_dir.is_dir():
-            photos = match_dir
+        stage("project", *local, "project", job, view_dir)
+        if view_dir.is_dir():
+            photos = view_dir / "matching"
     if not panorama:
         # The parent owns the staging directory even if cancellation kills the worker.
         with tempfile.TemporaryDirectory(dir=job) as scratch:
@@ -184,7 +192,7 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
     stage("centers", *tools, "export-centers", "--prior", prior, "--out", work / "centers.txt")
     # Limit SIFT work on large SLAM faces only. COLMAP keeps the original pixel
     # coordinates. Feed-forward views already have separate matching images.
-    size_args = ("--FeatureExtraction.max_image_size", 896) if panorama and match_dir is None else ()
+    size_args = ("--FeatureExtraction.max_image_size", 896) if panorama and view_dir is None else ()
     stage("extract", colmap, "feature_extractor", "--database_path", db, "--image_path", photos,
           "--ImageReader.camera_model", "OPENCV", "--ImageReader.single_camera", 1,
           "--SiftExtraction.max_num_features", 4096, "--FeatureExtraction.num_threads", 12,
@@ -286,8 +294,11 @@ def prepare_photos(job, scratch):
     write_photos(tasks, scratch, job / "refined/dataset/images", report)
 
 
-def project_for_matching(job, destination):
-    """Sample the original panoramas again for SIFT only. Keep training pixels unchanged."""
+def project_views(job, destination):
+    """Sample the original panoramas again, in matching/ for SIFT and training/ for the refined dataset.
+
+    Sources without the detail for larger training images only fill matching/, which serves both.
+    """
     import cv2
     from PIL import Image
 
@@ -300,29 +311,35 @@ def project_for_matching(job, destination):
     layout = spec["layout"]
     fov = faces(layout)[0].fov
     # Limit the requested pixels to the horizontal span available in every source.
-    edge = 768
+    available = TRAINING_EDGE
     for path in paths:
         with Image.open(path) as image:
-            edge = min(edge, int(max(image.size) * fov / 360))
-    edge -= edge % 16
-    if edge <= spec["edge"]:
+            available = min(available, int(max(image.size) * fov / 360))
+    available -= available % 16
+    if available <= spec["edge"]:
         return
-    destination.mkdir()
-    rig = faces(layout, edge)
+    sizes = {"matching": min(available, MATCHING_EDGE)}
+    if available > MATCHING_EDGE:
+        sizes["training"] = available
+    for folder in sizes:
+        (destination / folder).mkdir(parents=True)
+    # Project both sizes from one decoded panorama.
+    rig = [(folder, face) for folder, edge in sizes.items() for face in faces(layout, edge)]
+    group = len(rig) // len(sizes)
     total = len(paths) * len(rig)
 
     def save(pixels, path):
         Image.fromarray(pixels).save(path, compress_level=1)
 
     # View IDs follow capture order. Reprojection and PNG writes each overlap on up to four threads.
-    tasks = ((pixels, destination / f"view_{i:06d}.png")
-             for i, pixels in enumerate(project_faces(paths, rig), 1))
+    tasks = ((pixels, destination / rig[i % len(rig)][0] / f"view_{i // len(rig) * group + i % group + 1:06d}.png")
+             for i, pixels in enumerate(project_faces(paths, [face for _, face in rig])))
     last = 0
     for completed in write_images(save, tasks, total):
         if completed == total or completed - last >= len(rig):
             last = completed
-            print(f"[bridge] {time.monotonic() - start:.2f}s Preparing faces for matching · "
-                  f"{completed} / {total} · {edge} px", flush=True)
+            print(f"[bridge] {time.monotonic() - start:.2f}s Preparing high-resolution faces · "
+                  f"{completed // len(sizes)} / {len(paths) * group} · {available} px", flush=True)
 
 
 def select_pairs(job, helper, *, panorama=False):
@@ -402,7 +419,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "photos":
         prepare_photos(Path(sys.argv[2]), Path(sys.argv[3]))
     elif sys.argv[1] == "project":
-        project_for_matching(Path(sys.argv[2]), Path(sys.argv[3]))
+        project_views(Path(sys.argv[2]), Path(sys.argv[3]))
     elif sys.argv[1] in ("pairs", "panorama-pairs"):
         select_pairs(Path(sys.argv[2]), Path(sys.argv[3]), panorama=sys.argv[1] == "panorama-pairs")
     else:

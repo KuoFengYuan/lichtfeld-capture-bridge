@@ -55,9 +55,9 @@
 
 ### 模型直接精修
 
-**LoopMap** 和 **VGGT-Omega** 可把模型預測的 COLMAP 資料直接交給 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 與 COLMAP，無須外部姿態、點雲或 SLAM。至少使用三張重疊全景，原圖解析度足夠時，[配對程式](../worker/native_refine.py)會重投影至最高 768 px 用於 SIFT。讀取與縮放輸入影像、寫入訓練與配對用的 PNG，各使用[最多四個執行緒](../worker/image_io.py)，視角維持拍攝順序。
+**LoopMap** 和 **VGGT-Omega** 可把模型預測的 COLMAP 資料直接交給 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 與 COLMAP，無須外部姿態、點雲或 SLAM。至少使用三張重疊全景，[重投影程式](../worker/native_refine.py)會從原始全景圖重新取樣，每面最高 1,104 px，並受原圖解析度限制：4K 全景的 104° 視角約 1,104 px，80° 視角約 848 px。精修通過驗證後，訓練改用這批影像取代 384 px 的模型輸入，內參同步縮放。SIFT 另用同時投影的一組影像，最高 768 px，因此姿態不受訓練解析度影響。讀取與縮放輸入影像、寫入 PNG，各使用[最多四個執行緒](../worker/image_io.py)，視角維持拍攝順序。
 
-[全景檢查](../worker/rig.py)會依 `captures.json` 和工作設定核對名稱、順序、投影與各時間點的六或八個姿態。下方的[姿態篩選](../worker/prior.py)要求全程至少 60% 視角合格，修正量中位數不得超過 1.5° 或*位移尺度*的 20%。位移尺度通常是相鄰拍攝點的步長中位數。拍攝點很密時，改用場景深度中位數的 10%，但不超過路徑範圍的 5%。姿態誤差隨場景深度變化，若只看間距，密集拍攝的合理修正會被捨棄。路徑上限則避免幾乎沒移動的相機被大幅修改。修正後保留原始 PINHOLE 影像、內參與模型點雲。COLMAP 執行一輪三角化與束調整。新增點只用來求解姿態，原始深度圖仍與原相機一起留在 `dataset/`。若特徵觀測不足或無法對齊，程式會保留原始匯出，在 `fusion.json` 記錄原因。`eligible` 記錄合格視角數。只要有合格視角，`median_degrees` 會記錄旋轉角度中位數，`median_step_fraction` 則記錄位移中位數相對於步長中位數的比例，`limit_steps` 是以同一單位表示的位移尺度。
+[全景檢查](../worker/rig.py)會依 `captures.json` 和工作設定核對名稱、順序、投影與各時間點的六或八個姿態。下方的[姿態篩選](../worker/prior.py)要求全程至少 60% 視角合格，修正量中位數不得超過 1.5° 或*位移尺度*的 20%。位移尺度通常是相鄰拍攝點的步長中位數。拍攝點很密時，改用場景深度中位數的 10%，但不超過路徑範圍的 5%。姿態誤差隨場景深度變化，若只看間距，密集拍攝的合理修正會被捨棄。路徑上限則避免幾乎沒移動的相機被大幅修改。修正後保留 PINHOLE 投影方式與模型點雲。COLMAP 執行一輪三角化與束調整。新增點只用來求解姿態，原始深度圖仍與原相機一起留在 `dataset/`。若特徵觀測不足或無法對齊，程式會保留原始匯出，在 `fusion.json` 記錄原因。`eligible` 記錄合格視角數。只要有合格視角，`median_degrees` 會記錄旋轉角度中位數，`median_step_fraction` 則記錄位移中位數相對於步長中位數的比例，`limit_steps` 是以同一單位表示的位移尺度。
 
 ### Studio SLAM 的六面匯出
 

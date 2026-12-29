@@ -511,7 +511,7 @@ class NativeRefine(unittest.TestCase):
               patch.dict("os.environ", CAPTURE_BRIDGE_REFINE_DEVICE=mode, CUDA_VISIBLE_DEVICES=visible)):
             native_refine.refine(self.job, "python", self.job / "prior_pose_refine.py",
                                  cancel, self.events.append, execute, panorama=panorama,
-                                 match_dir=self.job / "matching" if projected else None)
+                                 view_dir=self.job / "views" if projected else None)
 
     def test_feature_progress_accepts_partial_lines_and_counts_only_finished_blocks(self):
         from worker.native_refine import FeatureProgress
@@ -570,7 +570,7 @@ class NativeRefine(unittest.TestCase):
         self.simulate(panorama=True, projected=True, larger_faces=True, face_edge=384)
         for stage in ("extract", "triangulate_0"):
             command = self.commands[stage][0]
-            self.assertEqual(command[command.index("--image_path") + 1], str(self.job / "matching"))
+            self.assertEqual(command[command.index("--image_path") + 1], str(self.job / "views/matching"))
         self.assertNotIn("triangulate_1", self.commands)
         self.assertIn(str(self.work / "ba0"), self.commands["align"][0])
 

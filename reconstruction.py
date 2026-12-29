@@ -114,17 +114,21 @@ def _enhance_panorama(worker, source, job, capture, cancel, status, *, setup_sec
         if helper:
             from .worker.native_refine import InsufficientSupport, refine
 
+            views = scratch / "views"
             reason = _prior_skip_reason(job, source, projected)
             if not reason:
-                matching = scratch / "matching" if projected else None
                 try:
                     aligned = refine(job, command[0], helper, cancel, status, run_command,
-                                     panorama=True, match_dir=matching)
+                                     panorama=True, view_dir=views if projected else None)
                     if aligned is None:
                         reason = "insufficient_motion"
                 except InsufficientSupport:
                     reason = "insufficient_support"
             args.extend(["--skip-prior", reason] if reason else ["--aligned", str(aligned)])
+            if not reason and views.is_dir():
+                # Train on the detail in the original panoramas, not on the model's small input.
+                larger = views / "training"
+                args.extend(["--views", str(larger if larger.is_dir() else views / "matching")])
         if weights:
             args.extend(["--checkpoint", weights])
         run_command(args, job / "enhancement.log", cancel, status=status)
