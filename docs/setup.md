@@ -195,7 +195,7 @@ The bar follows the reconstruction steps. **This step** shows progress within sa
 
 For long sequences, choose a workspace with enough free space for sampled frames, temporary arrays, cached predictions and final images and depth maps. A low sample rate or abrupt cuts can leave too little overlap to align sections.
 
-Our [173.7 s MAX2 run](design.md#loopmap-360-benchmark) at 2 fps produced 2,088 views. LoopMap and pose refinement retain 3.87 GiB of working files and outputs, over half of it larger training images, plus 3.16 GiB for 60 cached predictions. Allow extra space for temporary arrays and training projects.
+Our [173.7 s MAX2 run](design.md#loopmap-360-benchmark) at 2 fps produced 2,088 views. LoopMap and pose refinement retain 3.87 GiB of working files and outputs, over half of it larger training images, plus 1.90 GiB for 36 cached predictions. Allow extra space for temporary arrays and training projects.
 
 To try a different enhancement or resume after stopping, choose the **same workspace**, model and inputs. The worker checks the checkpoint, prepares the images and looks for matching predictions in `.capture-bridge-cache/`, even for a single batch. It loads the network onto the GPU only if a batch is missing or invalid. CUDA is still required. Changes to batch boundaries may need new predictions. Alignment and export run again. When the worker reuses predictions, **Cache hits** shows how many batches it read from the cache, including retries. The cache contains private scene geometry and persists across runs. To reclaim space, remove only this cache folder while no job is using that workspace.
 

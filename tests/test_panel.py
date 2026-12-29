@@ -464,7 +464,7 @@ class PanelTests(unittest.TestCase):
         view.estimate.free = 10 * 2**30
         ui.reset_mock()
         view.model_settings(ui, "spherical", str)
-        self.assertEqual(view._counts, (348, 2088, 60))
+        self.assertEqual(view._counts, (348, 2088, 36))
         self.assertEqual(ui.method_calls, before)
         view.video_range = 2
         view.avoid_seams = True

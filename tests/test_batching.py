@@ -51,7 +51,9 @@ class Batching(unittest.TestCase):
             for budget in (12, 24, 64, 96):
                 capacity = planning.group_capacity(budget, group)
                 threshold = min(576, max(128, capacity * 8)) // group
-                for count in (2, capacity // group, capacity // group + 1, threshold, threshold + 1, 348):
+                whole = 22 * capacity // group
+                for count in (2, capacity // group, capacity // group + 1, threshold, threshold + 1, 348,
+                              whole, whole + 1):
                     views = count * group
                     size = planning.section_size(views, capacity, group)
                     sections = batching.plan(views, size, group=group)
@@ -63,9 +65,17 @@ class Batching(unittest.TestCase):
                         self.assertTrue((ids[::group] % group == 0).all())
                         self.assertTrue((np.diff(ids.reshape(-1, group), axis=1) == 1).all())
 
+    def test_medium_panorama_recordings_use_one_section_if_batches_hold_enough_anchors(self):
+        # 180 and 348 panoramas needed 40 and 60 passes with sections.
+        for panoramas, budget, passes in ((180, 96, 19), (348, 96, 36), (352, 96, 36), (180, 64, 31)):
+            self.assertEqual(planning.estimated_batches(panoramas * 6, budget, 6), passes)
+        # Longer recordings, small batches and regular views keep bounded sections.
+        for views, budget, group in ((353 * 6, 96, 6), (348 * 6, 60, 6), (180 * 6, 24, 6), (881, 96, 1)):
+            self.assertLessEqual(planning.section_size(views, budget, group), 576)
+
     def test_full_panorama_groups_survive_anchors_sections_and_cuda_retry(self):
         for width in (6, 8):
-            count = 105 * width
+            count = 240 * width
             calls = []
             progress = Mock()
 

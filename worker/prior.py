@@ -34,17 +34,29 @@ def _shared_motion(rig, rotations, centers):
     return local @ bias @ rotation[:, None], center[:, None] + shift @ rotation
 
 
-def guarded_poses(rig, rotations, centers, support):
+def _limit_unit(centers, step, depth):
+    """Length that the position limits scale with.
+
+    Pose noise follows scene depth, not capture rate, so closely spaced captures need limits
+    larger than their spacing. The path extent keeps an almost stationary camera on a short leash.
+    """
+    extent = np.linalg.norm(np.ptp(centers, axis=0))
+    return max(step, min(.1 * depth, .05 * extent))
+
+
+def guarded_poses(rig, rotations, centers, support, depth=0.):
     """Let well-supported faces move independently, shrinking weaker ones toward the rig."""
     stats = dict(accepted=False, reason="insufficient_motion", views=rig.paths.size, updated=0)
     steps = np.linalg.norm(np.diff(rig.centers, axis=0), axis=1)
     if not len(steps) or np.median(steps) <= 1e-9:
         return None, stats
+    unit = _limit_unit(rig.centers, np.median(steps), depth)
+    stats["limit_steps"] = float(unit / np.median(steps))
     if not np.isfinite(rotations).all() or not np.isfinite(centers).all():
         return None, dict(stats, reason="invalid_pose")
     relative = rotations @ rig.rotations.swapaxes(-1, -2)
     angles = np.rad2deg(np.linalg.norm(_rotvec(relative), axis=-1))
-    distances = np.linalg.norm(centers - rig.centers[:, None], axis=-1) / np.median(steps)
+    distances = np.linalg.norm(centers - rig.centers[:, None], axis=-1) / unit
     # A virtual face has no independent path. Reject large departures even when
     # COLMAP found many consistent features on a moving subject.
     keep = (support >= 20) & (angles <= 3) & (distances <= .35)
@@ -54,10 +66,10 @@ def guarded_poses(rig, rotations, centers, support):
     # Keep the evidence for rejected corrections, too.
     if keep.any():
         stats.update(median_degrees=float(np.median(angles[keep])),
-                     median_step_fraction=float(np.median(distances[keep])))
+                     median_step_fraction=float(np.median(distances[keep]) * stats["limit_steps"]))
     if (support >= 20).mean() < .6:
         return None, dict(stats, reason="insufficient_support")
-    if keep.mean() < .6 or stats["median_degrees"] > 1.5 or stats["median_step_fraction"] > .2:
+    if keep.mean() < .6 or stats["median_degrees"] > 1.5 or np.median(distances[keep]) > .2:
         return None, dict(stats, reason="large_correction")
     shared_r, shared_c = _shared_motion(rig, np.where(keep[..., None, None], rotations, rig.rotations),
                                        np.where(keep[..., None], centers, rig.centers[:, None]))
@@ -70,7 +82,7 @@ def guarded_poses(rig, rotations, centers, support):
     blended_c = shared_c + weight[..., None] * (centers - shared_c)
     # A timestamp with fewer than three reliable faces has no robust body estimate.
     use = (keep.sum(axis=1, keepdims=True) >= 3) & (keep.mean(axis=0) >= .25)
-    use &= np.linalg.norm(blended_c - rig.centers[:, None], axis=-1) <= .35 * np.median(steps)
+    use &= np.linalg.norm(blended_c - rig.centers[:, None], axis=-1) <= .35 * unit
     use &= np.linalg.norm(_rotvec(blended_r @ rig.rotations.swapaxes(-1, -2)), axis=-1) <= np.deg2rad(3)
     if not use.any():
         return None, dict(stats, reason="insufficient_support")
@@ -89,7 +101,10 @@ def refine_faces(rig, model, *, add_points=True):
     rotations = np.array([im.cam_from_world().rotation.matrix() for im in ordered]).reshape(*rig.paths.shape, 3, 3)
     centers = np.array([im.projection_center() for im in ordered]).reshape(*rig.paths.shape, 3)
     support = np.array([im.num_points3D for im in ordered]).reshape(rig.paths.shape)
-    poses, stats = guarded_poses(rig, rotations, centers, support)
+    depth = [np.linalg.norm(point.xyz - model.images[point.track.elements[0].image_id].projection_center())
+             for point in model.points3D.values() if point.track.length()]
+    depth = float(np.median(depth)) if depth else 0.
+    poses, stats = guarded_poses(rig, rotations, centers, support, depth if np.isfinite(depth) else 0.)
     if poses is None:
         return None, np.empty((0, 6)), stats
     if not add_points:
