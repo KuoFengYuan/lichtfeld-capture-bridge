@@ -94,13 +94,14 @@ def environment():
     if not find_spec("ensurepip"):  # Ubuntu ships it in a separate package.
         raise SetupError("Run: sudo apt install python3.12-venv")
     # Some tools create environments without pip. Add it instead of replacing the packages.
+    # ensurepip also succeeds without a repair if damaged pip files are still listed as installed.
     if run(python, "-c", "import sys; sys.exit(sys.version_info[:2] != (3, 12))", quiet=True) and run(
-            python, "-m", "ensurepip", quiet=True):
+            python, "-m", "ensurepip", quiet=True) and run(python, "-m", "pip", "--version", quiet=True):
         return python
     if folder.exists():  # An interrupted setup, or an environment for another Python.
         backup = next(path for path in (folder.with_name(f"venv-old-{n}") for n in range(1, 1000)) if not path.exists())
         folder.rename(backup)
-        print(f"  The previous environment does not work with this Python. It was moved to {backup}", flush=True)
+        print(f"  The previous environment is damaged or uses another Python. It was moved to {backup}", flush=True)
     if not run(sys.executable, "-m", "venv", folder):
         raise SetupError(f"Could not create the Python environment. Check the disk space and access to {folder}")
     return python
@@ -229,6 +230,16 @@ def media_tools():
         raise SetupError(f"Needed for video and 360° media. Run: {command}")
 
 
+def usable(variable, value, model):
+    """Whether the plugin can use the part a variable points to. The model is None without one."""
+    path = Path(value).expanduser()
+    if variable == "CAPTURE_BRIDGE_WEIGHTS":
+        return model is None or (path / model / MODELS[model][2]).is_file()
+    if variable == "CAPTURE_BRIDGE_COLMAP":
+        return colmap_works(path)
+    return bool(shutil.which(str(path)))
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=MODELS, default="loopmap", help="model to install, LoopMap by default")
@@ -241,9 +252,9 @@ def main(arguments=None):
     sys.stdout.reconfigure(errors="replace")
     SHARE.mkdir(parents=True, exist_ok=True)
     print(f"Installing into {SHARE}")
-    for variable in OVERRIDES:
-        if value := os.environ.get(variable):
-            print(f"Note: {variable} is set to {value}. The plugin uses that instead of the part installed here.")
+    overrides = {variable: os.environ[variable] for variable in OVERRIDES if os.environ.get(variable)}
+    for variable, value in overrides.items():
+        print(f"Note: {variable} is set to {value}. The plugin uses that instead of the part installed here.")
     name = "LoopMap" if options.model == "loopmap" else "VGGT-Omega"
     python = None
 
@@ -272,6 +283,9 @@ def main(arguments=None):
             problems.append((title, str(error)))
         except OSError as error:  # Mostly a full disk or missing access.
             problems.append((title, f"{error}. Check the disk space and access to {SHARE}"))
+    for variable, value in overrides.items():
+        if not usable(variable, value, None if options.slam_only else options.model):
+            problems.append((variable, f"The plugin cannot use {value}. Correct this environment variable or remove it."))
     print()
     for title, text in problems:
         print(f"Not ready: {title}. {text}")
