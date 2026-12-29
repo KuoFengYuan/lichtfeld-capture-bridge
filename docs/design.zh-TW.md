@@ -57,14 +57,14 @@
 
 **LoopMap** 和 **VGGT-Omega** 可把模型預測的 COLMAP 資料直接交給 [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 與 COLMAP，無須外部姿態、點雲或 SLAM。至少使用三張重疊全景，原圖解析度足夠時，[配對程式](../worker/native_refine.py)會重投影至最高 768 px 用於 SIFT。讀取與縮放輸入影像、寫入訓練與配對用的 PNG，各使用[最多四個執行緒](../worker/image_io.py)，視角維持拍攝順序。
 
-[全景檢查](../worker/rig.py)會依 `captures.json` 和工作設定核對名稱、順序、投影與各時間點的六或八個姿態。下方的[姿態篩選](../worker/prior.py)要求全程至少 60% 視角合格，修正量中位數不得超過 1.5° 或步長中位數的 20%。修正後保留原始 PINHOLE 影像、內參與模型點雲。COLMAP 執行一輪三角化與束調整。新增點只用來求解姿態，原始深度圖仍與原相機一起留在 `dataset/`。若特徵觀測不足或無法對齊，程式會保留原始匯出，在 `fusion.json` 記錄原因。`eligible` 記錄合格視角數。只要有合格視角，`median_degrees` 會記錄旋轉角度中位數，`median_step_fraction` 則記錄位移中位數相對於步長中位數的比例。
+[全景檢查](../worker/rig.py)會依 `captures.json` 和工作設定核對名稱、順序、投影與各時間點的六或八個姿態。下方的[姿態篩選](../worker/prior.py)要求全程至少 60% 視角合格，修正量中位數不得超過 1.5° 或*位移尺度*的 20%。位移尺度通常是相鄰拍攝點的步長中位數。拍攝點很密時，改用場景深度中位數的 10%，但不超過路徑範圍的 5%。姿態誤差隨場景深度變化，若只看間距，密集拍攝的合理修正會被捨棄。路徑上限則避免幾乎沒移動的相機被大幅修改。修正後保留原始 PINHOLE 影像、內參與模型點雲。COLMAP 執行一輪三角化與束調整。新增點只用來求解姿態，原始深度圖仍與原相機一起留在 `dataset/`。若特徵觀測不足或無法對齊，程式會保留原始匯出，在 `fusion.json` 記錄原因。`eligible` 記錄合格視角數。只要有合格視角，`median_degrees` 會記錄旋轉角度中位數，`median_step_fraction` 則記錄位移中位數相對於步長中位數的比例，`limit_steps` 是以同一單位表示的位移尺度。
 
 ### Studio SLAM 的六面匯出
 
 選用 Studio SLAM 時，[全景精修程序](../worker/panorama.py)讀取本次重建的 [Studio 匯出](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/colmap_export.cpp#L3719-L3728)。[幾何檢查](../worker/rig.py)依[時間與視角編號](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/colmap_export.cpp#L4169-L4171)分組，容許跳號。每組須有六個共心視角、固定相對方向，共用一台正方形 PINHOLE 相機。沿用相同像素、內參與 SLAM 點雲。
 
 - [六面校正](../worker/calibration.py)使用 [RootSIFT](https://www.robots.ox.ac.uk/~vgg/publications/2012/Arandjelovic12/) 匹配相鄰時間和重訪位置，最多取 256 組。每個方向只估一組固定旋轉與平移。保留約五分之一的時間對驗證，對極誤差中位數須下降 2% 以上，第 90 百分位也不得變差。旋轉上限為 1.5°，平移上限為 SLAM 步長中位數的 15%。
-- [姿態精修](../worker/prior.py)透過 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 選取最多 25 個共視鄰居及前後各 3 張影像。COLMAP 使用 OPENCV 內參執行三角化與束調整。訓練視角邊長不超過 512 像素時跑一輪，更大的視角跑兩輪。Studio SLAM 的 SIFT 配對邊長上限為 896 像素，輪數依匯出的影像尺寸決定。對齊容差為非零步長中位數的 70%。少於 20 筆觀測、偏轉超過 3° 或位移超過步長中位數 35% 的視角，不採用獨立解。每組至少需要三個可信視角。40 至 160 筆觀測間逐步增加獨立解的權重，位移或旋轉較大時下修。新增的 SfM 點至少有兩筆觀測且重投影誤差低於 8 px。
+- [姿態精修](../worker/prior.py)透過 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) 選取最多 25 個共視鄰居及前後各 3 張影像。COLMAP 使用 OPENCV 內參執行三角化與束調整。訓練視角邊長不超過 512 像素時跑一輪，更大的視角跑兩輪。Studio SLAM 的 SIFT 配對邊長上限為 896 像素，輪數依匯出的影像尺寸決定。對齊容差為非零步長中位數的 70%。少於 20 筆觀測、偏轉超過 3° 或位移超過[位移尺度](#模型直接精修) 35% 的視角，不採用獨立解。每組至少需要三個可信視角。40 至 160 筆觀測間逐步增加獨立解的權重，位移或旋轉較大時下修。新增的 SfM 點至少有兩筆觀測且重投影誤差低於 8 px。
 - [LoopMap 補點](../worker/depth_fusion.py)最多取 8 個區段，每段至多 8 個時間點，每個時間點六個 256 px 視角。依相機中心距離中位比例估算各區段尺度，檢查焦距、方向及位置一致性。以原始 SLAM 姿態和 [LoopMap 相機 Z 深度](https://github.com/facebookresearch/loopmap/blob/551a64e4ec9ec6f1b6e22516589888ed719cee05/loopmap/inference.py#L20-L30) 反投影。每個點至少要有另外兩個時間點支持，深度差小於 7%、RGB 平均絕對差小於 22/255、視差角正弦大於 0.03。以體素去重後最多保留 16 萬點。
 
 [安裝與選項](setup.zh-TW.md#360-精修) · 這些修正描述虛擬視角，沒有公尺尺度或實體雙鏡頭標定。只有通過檢查的候選資料集才會載入。SLAM 的 RMSE 仍是追蹤時的數值。

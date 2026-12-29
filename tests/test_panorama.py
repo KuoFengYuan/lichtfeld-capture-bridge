@@ -287,6 +287,31 @@ class PanoramaGeometry(unittest.TestCase):
                 self.assertAlmostEqual(stats["median_degrees"], degrees)
                 self.assertAlmostEqual(stats["median_step_fraction"], fraction)
 
+    def test_closely_spaced_captures_scale_the_limits_with_scene_depth(self):
+        # The same correction, 0.6% of scene depth, at spacings of 15% and 1% of the depth.
+        support = np.full(self.rig.paths.shape, 200)
+        moved = np.array([.006, 0., 0.])
+        for spacing, count, limit in ((.15, 40, 1.), (.01, 400, 10.)):
+            with self.subTest(spacing=spacing):
+                centers = np.zeros((count, 3))
+                centers[:, 0] = spacing * np.arange(count)
+                paths = np.empty((count, 6), object)
+                dense = rig.Rig(paths, np.broadcast_to(self.rig.rotations[0], (count, 6, 3, 3)), centers, 384, 150.)
+                support = np.full(paths.shape, 200)
+                shifted = centers[:, None] + np.broadcast_to(moved, (count, 6, 3))
+                poses, stats = prior.guarded_poses(dense, dense.rotations, shifted, support, depth=1.)
+                self.assertAlmostEqual(stats["limit_steps"], limit)
+                self.assertEqual((stats["outside_bounds"], stats["updated"]), (0, support.size))
+                self.assertAlmostEqual(stats["median_step_fraction"], .006 / spacing)
+                np.testing.assert_allclose(poses[1], shifted, atol=1e-9)
+        # Spacing alone rejects all of it.
+        self.assertIsNone(prior.guarded_poses(dense, dense.rotations, shifted, support)[0])
+        # Little overall movement keeps the limits at the capture spacing.
+        short = rig.Rig(paths[:12], dense.rotations[:12], centers[:12], 384, 150.)
+        poses, stats = prior.guarded_poses(short, short.rotations, shifted[:12], support[:12], depth=1.)
+        self.assertIsNone(poses)
+        self.assertEqual((stats["reason"], stats["limit_steps"]), ("large_correction", 1.))
+
     def test_prior_only_adds_finite_points_with_enough_observations_and_bounded_error(self):
         model = Mock()
         model.is_valid.return_value = True
@@ -301,6 +326,7 @@ class PanoramaGeometry(unittest.TestCase):
         for i, error in enumerate((.5, -1, 8., 1e153, np.nan, .1, .3)):
             point = Mock(error=error, color=[30, 90, 155], xyz=[1., np.inf if i == 5 else 0., 3.])
             point.track.length.return_value = 1 if i == 6 else 2
+            point.track.elements = [SimpleNamespace(image_id=0)]
             model.points3D[i] = point
         model.num_points3D.return_value = 7
         _, points, stats = prior.refine_faces(self.rig, model)
