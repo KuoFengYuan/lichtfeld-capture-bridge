@@ -1,15 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Disk-backed arrays and reusable predictions for ordered captures."""
 
+from contextlib import suppress
 from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
 import tempfile
+import time
 from zipfile import BadZipFile
 
 import cv2
 import numpy as np
+
+# Per workspace. A full MAX2 recording at 2 fps takes about 2 GB.
+CACHE_LIMIT = 20 * 10**9
 
 
 def array(shape, dtype, directory=None):
@@ -51,6 +56,25 @@ def valid_cameras(poses, k, count):
             and np.allclose(rotations @ rotations.transpose(0, 2, 1), np.eye(3), atol=1e-3))
 
 
+def make_room(folder, size, keep):
+    """Delete the least recently used batches until another one fits. Never delete those in keep."""
+    total, unused = size, []
+    for path in folder.glob("*.npz"):
+        with suppress(OSError):
+            info = path.lstat()
+            total += info.st_size
+            if path.name not in keep:
+                unused.append((info.st_mtime_ns, path, info.st_size))
+    for _, path, freed in sorted(unused):
+        if total <= CACHE_LIMIT:
+            break
+        # Another process can have the file open on Windows or have deleted it already.
+        with suppress(OSError):
+            path.unlink()
+            total -= freed
+    return total <= CACHE_LIMIT
+
+
 def cached_predict(predict, rgb, digests, engine, revision, workspace, report):
     """Publish only complete numeric batches. Reuse requires identical ordered model inputs."""
     folder = Path(workspace) / ".capture-bridge-cache"
@@ -59,6 +83,16 @@ def cached_predict(predict, rgb, digests, engine, revision, workspace, report):
     folder.mkdir(exist_ok=True)
     prefix = f"v1/{engine}/{revision}/{rgb.shape[1:]}/{rgb.dtype}".encode()
     keys = ("poses", "k", "depth", "confidence") if engine == "omega" else ("poses", "k", "depth")
+    started, used = time.time(), set()
+
+    def mark(path):
+        # The first batch of a run counts as the newest. Cleanup then shortens an old run from its
+        # end, and repeating that run does not delete each batch just before reading it.
+        if path.name not in used:
+            stamp = started - .01 * len(used)
+            used.add(path.name)
+            with suppress(OSError):
+                os.utime(path, (stamp, stamp))
 
     def valid(arrays, shapes):
         return (len(arrays) >= len(keys)
@@ -78,6 +112,7 @@ def cached_predict(predict, rgb, digests, engine, revision, workspace, report):
                 with np.load(path, allow_pickle=False) as data:
                     arrays = tuple(data[key] for key in keys)
                 if valid(arrays, shapes):
+                    mark(path)
                     report(f"Reusing batch · {len(ids)} views")
                     return arrays if engine == "omega" else (*arrays, None)
             except (BadZipFile, KeyError, ValueError, OSError, EOFError, TypeError):
@@ -89,7 +124,10 @@ def cached_predict(predict, rgb, digests, engine, revision, workspace, report):
         try:
             with tmp:
                 np.savez(tmp, **dict(zip(keys, result)))
-            os.replace(tmp.name, path)
+            # A run larger than the limit keeps its first batches.
+            if make_room(folder, Path(tmp.name).stat().st_size, used):
+                os.replace(tmp.name, path)
+                mark(path)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
         return result
