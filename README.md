@@ -1,50 +1,115 @@
 # Capture Bridge for LichtFeld Studio
 
-[繁體中文](README.zh-TW.md) · [Latest release](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [Setup](docs/setup.md) · [Adapters](docs/design.md) · [Licenses](THIRD_PARTY_NOTICES.md)
+[繁體中文](README.zh-TW.md) · [How to use](#how-to-use) · [Results](#results) · [Latest release](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [Setup](docs/setup.md) · [Adapters](docs/design.md) · [Licenses](THIRD_PARTY_NOTICES.md)
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
-## Panel guide
+**33.01 dB PSNR** on photos kept out of training · Seating area, 100 photos · Reconstructed in 1 min 16 s and trained in 2 min 38 s on an RTX 5070. This is the best of five scenes, which score from 23.93 to 33.01 dB. [All results](#results) · [Method](docs/design.md#benchmark)
 
-[Install Capture Bridge](docs/setup.md#install) and open **Capture Bridge** in an empty Studio project. The panel follows **Source → Reconstruction → Train**.
+![100 photos turn into camera poses and points, then a 3DGS scene to walk through, then the same photos before and after pose refinement](docs/media/seating-100.webp)
+
+**The seating area, from 100 photos to 3DGS** · The walk through the scene follows a new, smoothed camera path near the photos. The last part shows photos kept out of training, before and after pose refinement. [How it was made](docs/design.md#readme-animation)
+
+## How to use
+
+[Install Capture Bridge](docs/setup.md#install) first: add the plugin in Studio, request LoopMap access and run one command. Open an **empty project** in Studio and select the **Capture Bridge** tab on the right. Follow the guide for your source, then [reconstruct and train](#reconstruct-and-train).
+
+**Guides** · [Photos](#photos) · [Video](#video) · [360° photos](#360-photos) · [360° video](#360-video)
+
+### Photos
 
 <table>
-  <tr>
-    <th width="33%">Photos · LoopMap</th>
-    <th width="33%">360° video · LoopMap</th>
-    <th width="33%">Studio SLAM progress</th>
-  </tr>
   <tr valign="top">
-    <td><a href="docs/media/panel-guide.png"><img src="docs/media/panel-guide.png" alt="Photo folder with pose refinement enabled"></a></td>
-    <td><a href="docs/media/panel-video.png"><img src="docs/media/panel-video.png" alt="Full MAX2 recording with pose refinement, 348 panoramas and 2,088 estimated views"></a></td>
-    <td><a href="docs/media/panel-slam.png"><img src="docs/media/panel-slam.png" alt="SLAM progress, speed, remaining time and recent activity"></a></td>
+    <td width="36%"><a href="docs/media/panel-photos.png"><img src="docs/media/panel-photos.png" alt="Photo folder selected with LoopMap and pose refinement"></a></td>
+    <td>
+
+1. **Prepare a folder of photos** from one lens, numbered in capture order. Neighboring photos should overlap and be taken from different positions.
+2. **Choose the folder.** Set **Source → Photos**, then click **Browse**.
+3. **Keep Engine → LoopMap and Range → All photos.** For a quick test, choose **Frame limit** to use the first N photos.
+4. **Keep Enhancement → Pose refinement** for sharper results. It needs at least three photos.
+5. **Tick Research use** after reading the [model terms](THIRD_PARTY_NOTICES.md#research-models). Leave **Checkpoint** blank if you installed the weights as described.
+6. **[Reconstruct and train](#reconstruct-and-train).**
+
+</td>
   </tr>
 </table>
 
-1. **Source and engine.** Choose an input below. For [LoopMap or VGGT-Omega](docs/setup.md#local-models), read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and confirm **Research use**.
-2. **Range and enhancement.** Start with all photos or the full video. With either local model, choose **Enhancement → Pose refinement** for any of the four inputs. [prior-pose-refine](docs/setup.md#pose-refinement) uses the images and predicted path directly.
-3. **Reconstruct.** Studio loads the result in the same empty project. If you switch projects, open an empty project and click **Import dataset**.
-4. **Inspect and train.** Check camera coverage and points. For OPENCV cameras, click **Enable Undistort** if prompted. Click **Start training** when ready. The result shows preparation, import, training and total time. [Compare all four inputs](docs/design.md#capture-bridge-040)
+### Video
 
-| Source | Input | Sampling with local models |
-| --- | --- | --- |
-| Photos | JPGs or other photos in capture order | All or first N photos |
-| Video | One regular recording | Full video, time range or N frames at the selected rate |
-| 360 photos | Stitched 2:1 images | All or first N panoramas, six views each |
-| 360 video | Stitched 2:1 video or MAX2 `.360` | Same video controls, six views per frame or eight with MAX2 seam avoidance |
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-video.png"><img src="docs/media/panel-video.png" alt="Regular video selected with a sampling rate of two frames per second"></a></td>
+    <td>
 
-**Panoramas open with [Studio SLAM](docs/setup.md#studio-slam)**. Select **LoopMap** for direct pose prediction. It splits sequences above 96 views into overlapping batches and exports each view once. [Sampling and batch estimates](docs/setup.md#select-a-range)
+1. **Record one continuous video** with a regular lens, such as an MP4. Move slowly around the scene to keep frames sharp and overlapping.
+2. **Choose the file.** Set **Source → Video**, then click **Browse**.
+3. **Choose the part to use.** **Full video** takes everything. **Time range** takes the seconds you enter, and 0 for **End** means the end of the video.
+4. **Set Sample FPS.** The default takes 2 frames per second, so one minute gives about 120 views. Raise it if you moved quickly.
+5. **Keep Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**.
+6. **[Reconstruct and train](#reconstruct-and-train).**
 
-**Studio SLAM on MAX2** · 173.7 s · 2K at 10 fps · RTX 5070. Median time to a training dataset fell from 88.09 s to **67.42 s** over three runs per path. Intermediate files used 78.5% less space. [View counts, PSNR and hardware](docs/design.md#studio-slam-benchmark)
+</td>
+  </tr>
+</table>
 
-**360° pose refinement** · [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) on the same 173.7 s recording. Mean PSNR over three training seeds. Compare within each row. All views informed reconstruction. Held-out views were excluded from 3DGS training.
+### 360° photos
 
-| Engine | Held out | Original | Refined | Extra prep |
-| --- | ---: | ---: | ---: | ---: |
-| [LoopMap](docs/design.md#loopmap-360-benchmark) | 174 views | 23.385 dB | **24.056 dB** | 152.7 s |
-| [Studio SLAM](docs/design.md#360-refinement-benchmark) | 138 views | 23.390 dB | **23.852 dB** | 40.8 s |
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-360-photos.png"><img src="docs/media/panel-360-photos.png" alt="Folder of stitched 360° photos selected with LoopMap"></a></td>
+    <td>
 
-[29 unseen timestamps](docs/design.md#loopmap-360-benchmark) · We excluded these frames from reconstruction and training. With interpolated poses, LoopMap scored 19.804 → 19.764 dB and LPIPS changed from 0.305 to 0.298 (lower is better).
+1. **Export stitched photos** from your camera’s app. [Any 360° camera works](docs/setup.md#360-cameras-and-formats). Photos must be upright, twice as wide as high (2:1) and numbered in capture order. Move between shots.
+2. **Choose the folder.** Set **Source → 360 photos**, then click **Browse**.
+3. **Set Engine → LoopMap.** It uses every photo. The default, Studio SLAM, treats the photos as a video and keeps only some of them.
+4. **Keep Range → All photos.** Each photo becomes six views, so 100 photos give 600 views.
+5. **Keep Enhancement → Pose refinement**, read the [model terms](THIRD_PARTY_NOTICES.md#research-models) and tick **Research use**. Training then uses images cut from your original photos, up to 1,104 px per view.
+6. **[Reconstruct and train](#reconstruct-and-train).**
+
+</td>
+  </tr>
+</table>
+
+### 360° video
+
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-360-video.png"><img src="docs/media/panel-360-video.png" alt="360° video selected with Studio SLAM and pose refinement"></a></td>
+    <td>
+
+1. **Export one stitched video** from your camera’s app, upright and 2:1. [Any 360° camera works](docs/setup.md#360-cameras-and-formats), with MP4, MOV, MKV or AVI files. An original GoPro MAX2 `.360` also works with [FFmpeg 9.1 or later](docs/setup.md#media-tools).
+2. **Choose the file.** Set **Source → 360 video**, then click **Browse**.
+3. **Keep Engine → Studio SLAM and Range → Full video.** It tracks the whole recording and needs no model weights.
+4. **Keep Enhancement → Pose refinement**, which adjusts the cameras after tracking.
+5. **To use LoopMap instead**, switch **Engine**, keep **Sample FPS** at 2 and tick **Research use**. Each sampled frame gives six views. **Avoid seams** hides the stitch lines of a MAX2 `.360`.
+6. **[Reconstruct and train](#reconstruct-and-train).**
+
+</td>
+  </tr>
+</table>
+
+### Reconstruct and train
+
+These steps are the same for every source.
+
+<table>
+  <tr>
+    <th width="50%">Reconstruct</th>
+    <th width="50%">Check and train</th>
+  </tr>
+  <tr valign="top">
+    <td><a href="docs/media/panel-progress.png"><img src="docs/media/panel-progress.png" alt="Reconstruction progress with the current step, elapsed time and recent activity"></a></td>
+    <td><a href="docs/media/panel-ready.png"><img src="docs/media/panel-ready.png" alt="Imported scene ready to train, with view count and preparation time"></a></td>
+  </tr>
+</table>
+
+1. **Click Reconstruct** and keep the empty project open. The card shows the current step and elapsed time. The result opens by itself. If you switched projects, open an empty one and click **Import dataset**.
+2. **Check the result** in the 3D view. The cameras should follow your path and the points should resemble the scene. If the panel asks for lens correction, click **Enable Undistort**.
+3. **Click Start training.** The panel then shows the total time and splat count. **Files** shows where the project is stored.
+
+**Reconstruct is grayed out?** The line above it says what is missing, and the button below that line opens the matching guide.
+
+**Other sources** · An existing COLMAP dataset, several clips of one scene and Insta360 `.insv` files are covered in the [input guide](docs/setup.md#inputs).
 
 <details>
 <summary><strong>Panel settings and defaults</strong></summary>
@@ -56,7 +121,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 | Sample FPS | 2 for local models | Choose 1–30 samples per second, capped at the source rate. |
 | Est. views and Batches | Automatic | Each panorama stays together. Overlap and available GPU memory affect the batch count. |
 | Avoid seams | Off | Eight MAX2 views omit parts of the sphere, including the ground. |
-| Enhancement | Off | [Pose refinement](docs/setup.md#pose-refinement) adjusts cameras. RoMa v2 adds points with fixed poses. SLAM panoramas also offer [face alignment and LoopMap points](docs/setup.md#360-refinement). |
+| Enhancement | Pose refinement | [Pose refinement](docs/setup.md#pose-refinement) adjusts cameras. RoMa v2 adds points with fixed poses. SLAM panoramas also offer [face alignment and LoopMap points](docs/setup.md#360-refinement). |
 | Custom output | Off | Each run has its own directory. Reuse the same workspace for matching cached batches. [Project layout](docs/setup.md#project-layout) |
 | **Planned coverage** | Video with Frame limit | The estimate accounts for the remaining duration and source frame rate. At 3 fps, 12 frames span 3.67 s. MAX2 seam avoidance turns these into 96 views. |
 
@@ -64,49 +129,33 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 [Compare tools](README.md#tool-guide) · [Manage disk space and reuse batches](docs/setup.md#select-a-range)
 
-## Reconstruction examples
+## Results
 
-![LoopMap, Pose refinement and 3DGS with a progress bar for each stage of the corridor walkthrough](docs/media/corridor-881.webp)
+All five scenes ran with the same plugin version, computer and settings. **PSNR** compares renders with photos that were kept out of 3DGS training, so higher is better. Scores depend on the scene, so they do not rank the inputs.
 
-**Corridor walkthrough** · 881 photos · 32 overlapping batches · 881 registered views
+| Scene | Input | Reconstruct | Train | Test images | PSNR |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Seating area | 100 photos | 1 min 16 s | 2 min 38 s | 13 | **33.01 dB** |
+| Corridor | 881 photos | 9 min 1 s | 2 min 19 s | 111 | **28.70 dB** |
+| Quarry, aerial | 48 photos | 46 s | 2 min 1 s | 6 | **26.34 dB** |
+| Office, 360° photos | 180 panoramas | 4 min 37 s | 2 min 12 s | 120 | **27.79 dB** |
+| Office, 360° video | 173.7 s video | 9 min 20 s | 2 min 8 s | 174 | **23.93 dB** |
 
-**Training hardware** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
+- **Computer** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04
+- **Settings** · LoopMap with an empty cache, GPU pose refinement, then 15,000 MRNF steps with up to 1.4 million Gaussians. Reconstruct includes refinement. Train includes saving.
+- **Scoring** · Mean of three training seeds, or two for the 360° video. Photos are scored at 1408 × 1024 and 360° views at 1104 × 1104. All photos, including the test images, informed the camera poses.
+- **What refinement adds** · The two models in the opening animation scored 29.44 dB with LoopMap poses alone and 33.15 dB after pose refinement, on the same 13 test photos. On the 360° video, refinement raised 25.66 dB to 26.81 dB with the camera operator masked. The table includes the operator, so its video score is lower. Each figure is one training run.
+- **Default for 360°** · Studio SLAM with pose refinement prepared the same video in 1 min 48 s, using 1,530 selected views. Its scores use other test views and are listed [separately](docs/design.md#360-refinement-benchmark).
 
-LoopMap ≈ 513.5 s · Pose refinement (GPU) 258.9 s · 3DGS training and saving 152.3 s · Total ≈ 15 min 25 s
+[Method, SSIM, LPIPS and memory](docs/design.md#benchmark) · [Tests of earlier versions](docs/design.md#studio-slam-benchmark)
 
-**PSNR** · **29.80 dB** on 111 views held out of 3DGS training, up from 26.45 dB with LoopMap alone at the same resolution. The animation model scored 29.99 dB on its 881 training views. All runs used geometry estimated from all 881 photos. [Evaluation method and timings](docs/design.md#corridor)
+| [Corridor](docs/design.md#corridor) · 881 photos | [Office](docs/design.md#readme-animation) · 173.7 s of 360° video, [any 360° camera works](docs/setup.md#360-cameras-and-formats) |
+| :---: | :---: |
+| ![Corridor reconstruction, from camera poses to a walk through the trained 3DGS scene](docs/media/corridor-881.webp) | ![A 360° video turns into camera poses and points, then a 3DGS scene to walk through, then the same views before and after pose refinement](docs/media/demo-360.webp) |
+| **[Quarry](docs/design.md#wietrznia) · 48 aerial photos · [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763)** | **[Indoor scan](docs/design.md#indoor-scan) · 405 photos, other computer** |
+| ![Six drone passes over a quarry, from camera poses to the trained 3DGS scene](docs/media/wietrznia.webp) | ![Indoor scan with the camera path, refined points and trained 3DGS room](docs/media/indoor-405.webp) |
 
----
-
-![An indoor scan showing the LoopMap camera path, the refined point cloud, and the trained 3DGS room](docs/media/indoor-405.webp)
-
-**Indoor scan** · 405 photos · 7 overlapping batches · 405 registered views
-
-**Training hardware** · NVIDIA GeForce RTX 5070 Ti 16 GB · Intel Core i7-14700F · 96 GB RAM
-
-LoopMap 166.4 s · 3DGS training 137.5 s · CPU pose refinement excluded
-
-**PSNR** · **32.26 dB** on 51 views held out from a separate 3DGS training run · 33.36 dB on the animation model’s 405 training views. Both runs used cameras and points estimated from all 405 photos. [Evaluation method and timings](docs/design.md#indoor-scan)
-
----
-
-![Seating area with the LoopMap camera path, refined point cloud and a flythrough of the trained 3DGS model](docs/media/seating-100.webp)
-
-**Seating area** · 100 photos · 3 overlapping batches · 100 registered views
-
-**Training hardware** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
-
-LoopMap 57.1 s · CPU pose refinement 31.8 s · 3DGS training and saving 165.2 s
-
-**PSNR** · **34.07 dB** on 13 views held out of 3DGS training, up from 27.70 dB without refinement at the same resolution · 36.70 dB on the animation model’s 100 training views. All runs used geometry estimated from all 100 photos. [Evaluation method and timings](docs/design.md#seating-area)
-
----
-
-![Six drone passes over Wietrznia Quarry, from LoopMap cameras and points to the trained 3DGS flyover](docs/media/wietrznia.webp)
-
-**Wietrznia Quarry** · 48 real aerial photos · ~309 m between the farthest cameras. [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [Experiment and timings](docs/design.md#wietrznia)
-
-RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
+The corridor, quarry and indoor animations were recorded with earlier versions. The office animation uses models with the camera operator masked. None of these four shows the models in the table.
 
 > **Disclaimer · Noncommercial research and experiments**
 >

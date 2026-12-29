@@ -1,50 +1,115 @@
 # Capture Bridge for LichtFeld Studio
 
-[English](README.md) · [最新發行版](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [安裝](docs/setup.zh-TW.md) · [模型轉接器](docs/design.zh-TW.md) · [授權](THIRD_PARTY_NOTICES.zh-TW.md)
+[English](README.md) · [使用步驟](#使用步驟) · [實測結果](#實測結果) · [最新發行版](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [安裝](docs/setup.zh-TW.md) · [模型轉接器](docs/design.zh-TW.md) · [授權](THIRD_PARTY_NOTICES.zh-TW.md)
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 
-## 介面操作
+**PSNR 33.01 dB**，以沒有參與訓練的照片計分 · 座椅區，100 張照片 · 用 RTX 5070 重建 1 分 16 秒，訓練 2 分 38 秒。五個場景的分數介於 23.93 到 33.01 dB，這是最高的一個。[全部結果](#實測結果) · [測試方法](docs/design.zh-TW.md#基準測試)
 
-先[安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)，在 Studio 開啟空白專案並切到 **Capture Bridge**。面板會依序顯示 **來源 → 重建 → 訓練**。
+![100 張照片變成相機位置和點雲，再變成可以走動的 3DGS 場景，最後比較姿態精修前後](docs/media/seating-100.webp)
+
+**座椅區，從 100 張照片到 3DGS** · 場景走動使用另外產生的平滑路線，位置接近拍攝時的相機。最後一段是沒有參與訓練的照片，比較姿態精修前後。[製作方式](docs/design.zh-TW.md#首頁動畫)
+
+## 使用步驟
+
+請先[安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)：在 Studio 加入外掛、申請 LoopMap 存取權，再執行一行指令。在 Studio 開啟**空白專案**，切到右側的 **Capture Bridge** 分頁。依照素材類型完成設定，再[重建並訓練](#重建並訓練)。
+
+**素材類型** · [照片](#照片) · [影片](#影片) · [360° 照片](#360-照片) · [360° 影片](#360-影片)
+
+### 照片
 
 <table>
-  <tr>
-    <th width="33%">照片 · LoopMap</th>
-    <th width="33%">360° 影片 · LoopMap</th>
-    <th width="33%">Studio SLAM 追蹤進度</th>
-  </tr>
   <tr valign="top">
-    <td><a href="docs/media/panel-guide.zh-TW.png"><img src="docs/media/panel-guide.zh-TW.png" alt="選擇照片資料夾並啟用姿態精修"></a></td>
-    <td><a href="docs/media/panel-video.zh-TW.png"><img src="docs/media/panel-video.zh-TW.png" alt="完整 MAX2 影片啟用姿態精修，348 張全景，預估 2,088 個視角"></a></td>
-    <td><a href="docs/media/panel-slam.zh-TW.png"><img src="docs/media/panel-slam.zh-TW.png" alt="SLAM 進度、處理速度、預估剩餘時間與最近紀錄"></a></td>
+    <td width="36%"><a href="docs/media/panel-photos.zh-TW.png"><img src="docs/media/panel-photos.zh-TW.png" alt="已選照片資料夾，使用 LoopMap 和姿態精修"></a></td>
+    <td>
+
+1. **準備一個照片資料夾**。用同一顆鏡頭拍攝，按拍攝順序編號。相鄰照片要有重疊，並從不同位置拍攝。
+2. **選資料夾**。**來源**選**照片**，再按**瀏覽**。
+3. **引擎保持 LoopMap，範圍保持全部照片**。想先快速測試，可改選**影格上限**，只用前 N 張。
+4. **重建強化保持姿態精修**，結果通常更清晰，至少需要三張照片。
+5. 閱讀[模型條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)後，**勾選確認研究用途**。權重若照安裝說明放置，**本機權重檔**留白即可。
+6. **[重建並訓練](#重建並訓練)**。
+
+</td>
   </tr>
 </table>
 
-1. **來源與引擎**。選下表的來源。使用 [LoopMap 或 VGGT-Omega](docs/setup.zh-TW.md#本機模型) 時，先閱讀[模型條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)，再勾選 **確認研究用途**。
-2. **範圍與重建強化**。預設使用全部照片或完整影片。使用任一本機模型時，四種來源都可選 **重建強化 → 姿態精修**。[prior-pose-refine](docs/setup.zh-TW.md#姿態精修) 直接使用影像和模型預測的軌跡。
-3. **開始重建**。結果會自動載入同一個空白專案。若已切換專案，請在空白專案按 **匯入資料集**。
-4. **檢查與訓練**。確認相機軌跡、點雲及涵蓋範圍。OPENCV 相機若出現提示，請按 **啟用畸變校正**。準備好後按 **開始訓練**。完成後可查看資料準備、匯入、訓練與總耗時。[四種來源實測](docs/design.zh-TW.md#capture-bridge-040)
+### 影片
 
-| 來源 | 輸入 | 本機模型的取樣方式 |
-| --- | --- | --- |
-| 照片 | 按拍攝順序編號的 JPG 等照片 | 全部或前 N 張 |
-| 影片 | 一部一般影片 | 全片、指定時間或前 N 幀，可調幀率 |
-| 360° 照片 | 已拼接的 2:1 全景照片 | 全部或前 N 張，每張六個視角 |
-| 360° 影片 | 2:1 影片或 MAX2 `.360` | 同影片，每幀六個視角，MAX2 可選八個避縫視角 |
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-video.zh-TW.png"><img src="docs/media/panel-video.zh-TW.png" alt="已選一般影片，每秒取樣 2 幀"></a></td>
+    <td>
 
-**全景預設為 [Studio SLAM](docs/setup.zh-TW.md#studio-slam)**。若想直接預測軌跡，請改選 **LoopMap**。視角數超過 96 會自動分批，訓練資料中每個視角只保留一次。[取樣與批次預估](docs/setup.zh-TW.md#選擇範圍)
+1. **用一般鏡頭連續拍一段影片**，例如 MP4。放慢移動速度，讓畫面清晰且前後重疊。
+2. **選檔案**。**來源**選**影片**，再按**瀏覽**。
+3. **選要用的範圍**。**完整影片**會使用全片。**指定時間**只取填入的秒數，**終點**填 0 表示到片尾。
+4. **設定取樣幀率**。預設每秒取 2 幀，一分鐘約有 120 個視角。移動較快時可調高。
+5. **重建強化保持姿態精修**，閱讀[模型條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)後，**勾選確認研究用途**。
+6. **[重建並訓練](#重建並訓練)**。
 
-**Studio SLAM 全片實測** · MAX2，173.7 秒 · 2K，每秒 10 幀 · RTX 5070。三次測試的資料集準備時間中位數從 88.09 秒降至 **67.42 秒**，中間檔減少 78.5%。[視角數、PSNR 與設備](docs/design.zh-TW.md#studio-slam-實測)
+</td>
+  </tr>
+</table>
 
-**360° 姿態精修** · 同一段 173.7 秒的影片，使用 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c)。PSNR 取三個訓練種子的平均，限同一列比較。留測影像參與幾何估計，未參與 3DGS 訓練。
+### 360° 照片
 
-| 引擎 | 留測視角 | 原始 | 精修後 | 額外準備 |
-| --- | ---: | ---: | ---: | ---: |
-| [LoopMap](docs/design.zh-TW.md#loopmap-360-實測) | 174 | 23.385 dB | **24.056 dB** | 152.7 秒 |
-| [Studio SLAM](docs/design.zh-TW.md#360-精修實測) | 138 | 23.390 dB | **23.852 dB** | 40.8 秒 |
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-360-photos.zh-TW.png"><img src="docs/media/panel-360-photos.zh-TW.png" alt="已選拼接好的 360° 照片資料夾，使用 LoopMap"></a></td>
+    <td>
 
-[另測 29 個全新時間點](docs/design.zh-TW.md#loopmap-360-實測) · 影像完全未參與重建或訓練。內插相機姿態後，LoopMap 精修前後的 PSNR 為 19.804 → 19.764 dB，LPIPS 為 0.305 → 0.298（越低越好）。
+1. **從相機的 App 匯出拼接好的照片**，[各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式)。畫面須保持水平，寬高比 2:1，並按拍攝順序編號。每張之間要移動位置。
+2. **選資料夾**。**來源**選 **360° 照片**，再按**瀏覽**。
+3. **引擎改選 LoopMap**，每張照片都會用到。預設的 Studio SLAM 會把照片當成影片，只挑一部分使用。
+4. **範圍保持全部照片**。每張照片會變成六個視角，100 張就是 600 個視角。
+5. **重建強化保持姿態精修**，閱讀[模型條款](THIRD_PARTY_NOTICES.zh-TW.md#研究模型)後，**勾選確認研究用途**。訓練會使用從原始照片重新裁切的影像，每個視角最高 1,104 px。
+6. **[重建並訓練](#重建並訓練)**。
+
+</td>
+  </tr>
+</table>
+
+### 360° 影片
+
+<table>
+  <tr valign="top">
+    <td width="36%"><a href="docs/media/panel-360-video.zh-TW.png"><img src="docs/media/panel-360-video.zh-TW.png" alt="已選 360° 影片，使用 Studio SLAM 和姿態精修"></a></td>
+    <td>
+
+1. **從相機的 App 匯出一段拼接好的影片**，[各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式)。畫面須保持水平，寬高比 2:1，檔案可用 MP4、MOV、MKV 或 AVI。有 [FFmpeg 9.1 以上](docs/setup.zh-TW.md#影音工具)時，也可直接選 GoPro MAX2 的原始 `.360`。
+2. **選檔案**。**來源**選 **360° 影片**，再按**瀏覽**。
+3. **引擎保持 Studio SLAM，範圍保持完整影片**。它會追蹤整段影片，不需要模型權重。
+4. **重建強化保持姿態精修**，在追蹤後調整相機位置。
+5. **想改用 LoopMap** 時，切換**引擎**，**取樣幀率**保持 2，並勾選**確認研究用途**。每個取樣畫面會產生六個視角。MAX2 `.360` 可開啟**避開接縫**，略過拼接線。
+6. **[重建並訓練](#重建並訓練)**。
+
+</td>
+  </tr>
+</table>
+
+### 重建並訓練
+
+以下步驟四種素材都相同。
+
+<table>
+  <tr>
+    <th width="50%">重建</th>
+    <th width="50%">檢查與訓練</th>
+  </tr>
+  <tr valign="top">
+    <td><a href="docs/media/panel-progress.zh-TW.png"><img src="docs/media/panel-progress.zh-TW.png" alt="重建進度，顯示目前步驟、已用時間和最近紀錄"></a></td>
+    <td><a href="docs/media/panel-ready.zh-TW.png"><img src="docs/media/panel-ready.zh-TW.png" alt="場景已匯入，可以開始訓練，並顯示視角數和準備時間"></a></td>
+  </tr>
+</table>
+
+1. **按開始重建**，並保留這個空白專案。卡片會顯示目前步驟和已用時間，完成後自動載入結果。若已切換專案，請開啟空白專案再按**匯入資料集**。
+2. **檢查結果**。在 3D 畫面確認相機位置符合拍攝路線，點雲看得出場景的樣子。若面板提示鏡頭校正，請按**啟用畸變校正**。
+3. **按開始訓練**。完成後會顯示總耗時和高斯點數，專案位置在**檔案位置**。
+
+**開始重建是灰色的？** 按鈕上方會說明還缺什麼，提示下方的按鈕可開啟對應的說明。
+
+**其他素材** · 現有的 COLMAP 資料集、同一場景的多部影片和 Insta360 `.insv`，請看[輸入格式說明](docs/setup.zh-TW.md#輸入資料)。
 
 <details>
 <summary><strong>面板設定與預設值</strong></summary>
@@ -56,7 +121,7 @@
 | 取樣幀率 | 本機模型每秒 2 幀 | 每秒取 1 到 30 幀，最高為原始幀率。 |
 | 預估視角、批次 | 自動計算 | 全景按時間點分組。重疊量和可用顯存會影響批次數。 |
 | 避開接縫 | 關閉 | MAX2 的八個視角會略過部分球面，包含地面。 |
-| 重建強化 | 關閉 | [姿態精修](docs/setup.zh-TW.md#姿態精修)調整相機。RoMa v2 固定相機補點。SLAM 全景另有[六面校正與 LoopMap 補點](docs/setup.zh-TW.md#360-精修)。 |
+| 重建強化 | 姿態精修 | [姿態精修](docs/setup.zh-TW.md#姿態精修)調整相機。RoMa v2 固定相機補點。SLAM 全景另有[六面校正與 LoopMap 補點](docs/setup.zh-TW.md#360-精修)。 |
 | 自訂輸出 | 關閉 | 每次重建另建目錄。重用相符的批次時，請選相同工作目錄。[目錄結構](docs/setup.zh-TW.md#專案目錄) |
 | **預計涵蓋** | 影片設有影格上限時 | 依剩餘片長和原始幀率估算。每秒取 3 幀時，12 幀從首張到末張相隔 3.67 秒。開啟 MAX2 避縫後，共有 96 個視角。 |
 
@@ -64,49 +129,33 @@
 
 [比較工具功能](README.zh-TW.md#工具功能) · [管理磁碟空間與重用批次](docs/setup.zh-TW.md#選擇範圍)
 
-## 重建案例
+## 實測結果
 
-![走廊漫遊依序展示 LoopMap、姿態精修與 3DGS，各階段皆有獨立進度條](docs/media/corridor-881.webp)
+五個場景都使用同一版外掛、同一台電腦和同一組設定。**PSNR** 比較渲染畫面和沒有參與 3DGS 訓練的照片，數字越高越接近。分數會受場景影響，不能用來比較素材類型的好壞。
 
-**走廊漫遊** · 881 張實拍照片 · 32 個重疊批次 · 保留全部 881 個視角
+| 場景 | 輸入 | 重建 | 訓練 | 驗證影像 | PSNR |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 座椅區 | 100 張照片 | 1 分 16 秒 | 2 分 38 秒 | 13 | **33.01 dB** |
+| 走廊 | 881 張照片 | 9 分 1 秒 | 2 分 19 秒 | 111 | **28.70 dB** |
+| 採石場空拍 | 48 張照片 | 46 秒 | 2 分 1 秒 | 6 | **26.34 dB** |
+| 辦公室 360° 照片 | 180 張全景 | 4 分 37 秒 | 2 分 12 秒 | 120 | **27.79 dB** |
+| 辦公室 360° 影片 | 173.7 秒影片 | 9 分 20 秒 | 2 分 8 秒 | 174 | **23.93 dB** |
 
-**訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
+- **電腦** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04
+- **設定** · LoopMap 不使用快取，加上 GPU 姿態精修，再用 MRNF 訓練 15,000 步，最多 140 萬個高斯。重建時間包含精修，訓練時間包含存檔。
+- **計分** · 三個訓練種子的平均，360° 影片為兩個。照片以 1408 × 1024 計分，360° 視角以 1104 × 1104 計分。包含驗證影像在內，所有照片都參與相機姿態估算。
+- **精修的效果** · 開頭動畫的兩個模型使用同樣 13 張驗證照片，只用 LoopMap 姿態為 29.44 dB，精修後為 33.15 dB。360° 影片遮住拍攝者後，精修讓分數從 25.66 提高到 26.81 dB。表格的分數包含拍攝者，因此影片那一列比較低。這幾個數字都是各訓練一次的結果。
+- **360° 預設引擎** · Studio SLAM 加上姿態精修，處理同一段影片需 1 分 48 秒，挑選出 1,530 個視角。它的測試視角不同，分數[另外列出](docs/design.zh-TW.md#360-精修實測)。
 
-LoopMap 約 513.5 秒 · 姿態精修（GPU）258.9 秒 · 3DGS 訓練與存檔 152.3 秒 · 合計約 15 分 25 秒
+[測試方法、SSIM、LPIPS 與記憶體用量](docs/design.zh-TW.md#基準測試) · [舊版本的測試](docs/design.zh-TW.md#studio-slam-實測)
 
-**PSNR** · 3DGS 訓練保留 111 張做驗證。同解析度下，姿態精修後平均為 **29.80 dB**，單用 LoopMap 為 26.45 dB。動畫模型在全部 881 張訓練影像上平均為 29.99 dB。各組皆用全部 881 張照片估算相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#走廊)
+| [走廊](docs/design.zh-TW.md#走廊) · 881 張照片 | [辦公室](docs/design.zh-TW.md#首頁動畫) · 173.7 秒 360° 影片，[各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式) |
+| :---: | :---: |
+| ![走廊重建，從相機位置到走進訓練好的 3DGS 場景](docs/media/corridor-881.webp) | ![一段 360° 影片變成相機位置和點雲，再變成可以走動的 3DGS 場景，最後比較姿態精修前後](docs/media/demo-360.webp) |
+| **[採石場](docs/design.zh-TW.md#wietrznia) · 48 張空拍照 · [Tomasz Nycz，MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763)** | **[室內掃描](docs/design.zh-TW.md#室內掃描) · 405 張照片，另一台電腦** |
+| ![採石場的六條航線，從相機位置到訓練好的 3DGS 場景](docs/media/wietrznia.webp) | ![室內掃描的相機軌跡、精修後點雲與訓練好的 3DGS 房間](docs/media/indoor-405.webp) |
 
----
-
-![室內實拍重建，依序展示 LoopMap 相機軌跡、精修後的點雲與 3DGS 室內場景](docs/media/indoor-405.webp)
-
-**室內掃描** · 405 張實拍照片 · 7 個重疊批次 · 保留全部 405 個視角
-
-**訓練設備** · NVIDIA GeForce RTX 5070 Ti 16 GB · Intel Core i7-14700F · 96 GB RAM
-
-LoopMap 166.4 秒 · 3DGS 訓練 137.5 秒 · 不含 CPU 姿態精修時間
-
-**PSNR** · 另一次 3DGS 訓練保留 51 張做驗證，平均 **32.26 dB**。動畫模型使用全部 405 張訓練，在這些影像上平均為 33.36 dB。兩次都沿用全部照片估算的相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#室內掃描)
-
----
-
-![座椅區實拍重建，依序展示 LoopMap 相機軌跡、精修後的點雲與訓練完成的 3DGS 場景](docs/media/seating-100.webp)
-
-**座椅區** · 100 張實拍照片 · 3 個重疊批次 · 保留全部 100 個視角
-
-**訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
-
-LoopMap 57.1 秒 · CPU 姿態精修 31.8 秒 · 3DGS 訓練與存檔 165.2 秒
-
-**PSNR** · 另以相同解析度訓練兩組 3DGS，保留 13 張做驗證，精修後平均從 27.70 提升至 **34.07 dB**。動畫模型在全部 100 張訓練影像上平均為 36.70 dB。各組皆用全部 100 張照片估算相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#座椅區)
-
----
-
-![Wietrznia 採石場的六條航線，從 LoopMap 相機位置、點雲到訓練完成的 3DGS 飛覽](docs/media/wietrznia.webp)
-
-**Wietrznia 採石場** · 48 張實拍空照，最遠兩個拍攝點相距約 309 公尺。[Tomasz Nycz，MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [實驗與耗時](docs/design.zh-TW.md#wietrznia)
-
-RTX 5070 · LoopMap 17.8 秒 · 精修 11.5 秒 · 3DGS 訓練 127.8 秒
+走廊、採石場和室內掃描的動畫用較早的版本錄製，辦公室動畫的模型遮住了拍攝者。這四段的模型都和表格不同。
 
 > **免責聲明 · 非商業研究與實驗用途**
 >

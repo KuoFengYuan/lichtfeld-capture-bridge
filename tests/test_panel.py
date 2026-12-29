@@ -5,11 +5,13 @@ import ast
 from importlib.util import module_from_spec, spec_from_file_location
 from itertools import product
 from pathlib import Path
+import re
 from string import Formatter
 import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import unquote
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +86,8 @@ class PanelTests(unittest.TestCase):
         modules.start()
         self.addCleanup(modules.stop)
         spec.loader.exec_module(self.plugin)
+        # Most tests assume a complete installation, whatever this computer has.
+        self.missing = self.plugin.panels.main_panel.missing_setup = Mock(return_value=())
 
     @staticmethod
     def form():
@@ -116,10 +120,10 @@ class PanelTests(unittest.TestCase):
             self.assertTrue(view._header["show_actions"])
             self.assertFalse(view._header["can_build"])
             ui.slider_int.assert_not_called()
-            self.assertEqual(view._header["caption"], "全部照片 · 自動分批" if lang == "zh"
-                             else "All photos · Automatic batching")
+            self.assertEqual(view._header["caption"], "全部照片 · 姿態精修" if lang == "zh"
+                             else "All photos · Pose refinement")
         self.lf.ui.get_current_language.return_value = "en"
-        view.engine = "omega"
+        view.engine, view.enhancement = "omega", "none"
         ui.reset_mock()
         view.draw(ui)
         ui.slider_int.assert_not_called()
@@ -146,7 +150,7 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual((sampling.start, sampling.end, sampling.fps), (0, 0, 2))
                     options = ["Full video", "Time range", "Frame limit"] if video else ["All photos", "Frame limit"]
                     ui.combo.assert_any_call("Range", 0, options)
-                    ui.combo.assert_any_call("Enhancement", 0, ["Off", "Pose refinement", "RoMa v2 seeds"])
+                    ui.combo.assert_any_call("Enhancement", 1, ["Off", "Pose refinement", "RoMa v2 seeds"])
                     self.assertEqual(ui.slider_int.called, video)
                     view.video_range, view.photo_range = 2, 1
                     ui.input_int.side_effect = lambda label, value: (True, 1200 if label != "Start (s)" else 3)
@@ -300,7 +304,7 @@ class PanelTests(unittest.TestCase):
         self.assertFalse(view._actions["can_build"])
         view.source = "/photos"
         view.controls(ui, flow, str)
-        self.assertIn("Confirm", view._actions["reason"])
+        self.assertIn("Research use", view._actions["reason"])
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
         view.video_range, view.start, view.end = 1, 10, 4
         view.controls(ui, flow, str)
@@ -311,6 +315,154 @@ class PanelTests(unittest.TestCase):
         view.controls(ui, flow, str)
         flow.prepare.assert_not_called()
         self.assertEqual(view._actions["reason"], "Choose a directory for the workspace.")
+
+    def test_first_run_names_each_remaining_step_and_opens_its_guide(self):
+        localization = self.plugin.panels.localization
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        view.enhancement = "refine"
+        for language, how, install, terms, content in (
+                ("en", "Choose a folder", "Install first · model environment, LoopMap weights", "model terms", "empty project"),
+                ("zh", "請選擇照片", "請先安裝 · 模型環境、LoopMap 權重", "模型條款", "空白專案")):
+            tr = localization.translator(language)
+            self.lf.ui.get_current_language.return_value = language
+
+            def step(section, *, warning=False, can_build=False):
+                view._setup = None, 0, ((), False)
+                view._pending = "build"
+                view.controls(ui, flow, tr)
+                view.update_summary(flow, tr)
+                self.assertEqual((view._header["warning"], view._header["can_build"]), (warning, can_build))
+                self.assertEqual(bool(view._header["guide_label"]), bool(section))
+                self.assertEqual(flow.prepare.called, can_build)
+                flow.prepare.reset_mock()
+                if section:
+                    view.submit(Mock(), None, ["guide"])
+                    self.lf.ui.open_url.assert_called_with(localization.guide_url(language, section))
+                else:  # A click can still arrive after the button disappeared.
+                    self.lf.ui.open_url.reset_mock()
+                    view.submit(Mock(), None, ["guide"])
+                    self.lf.ui.open_url.assert_not_called()
+                return view._header["reason"]
+
+            with self.subTest(language=language):
+                view.source, view.confirmed = "", {}
+                for view.mode, section in ((1, "video"), (2, "360-photos"), (3, "360-video"), (4, "how-to-use"),
+                                           (0, "photos")):
+                    text = step(section)
+                    self.assertEqual(view._header["guide_label"], tr("How to use"))
+                self.assertIn(how, text)
+                view.engine, view.enhancement = "loopmap", "refine"
+                view.source = "/photos"
+                self.missing.return_value = ("python", "loopmap")
+                self.assertEqual(step("install", warning=True), install)
+                self.missing.assert_any_call("photos", "loopmap", "refine", "", "/photos")
+                self.missing.return_value = ()
+                self.assertIn(terms, step("research-models"))
+                view.confirmed["loopmap"] = True
+                # Content in the open project delays the import. It does not block the job.
+                self.lf.project_is_dirty.return_value = True
+                self.assertIn(content, step("", can_build=True))
+                for name in ("project_is_dirty", "project_has_path", "has_scene", "has_trainer"):
+                    getattr(self.lf, name).return_value = False
+                self.assertEqual(step("", can_build=True), "")
+
+    def test_any_stitched_360_video_is_accepted_and_raw_camera_files_name_the_export(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        view.mode = 3
+        view.confirmed["loopmap"] = True
+        for name in ("walk.mp4", "walk.MOV", "walk.mkv", "walk.avi", "walk.360", "walk.osv", "walk.lrv", "walk"):
+            for engine in ("studio", "loopmap"):
+                with self.subTest(name=name, engine=engine):
+                    view.source, view.engine = "/videos/" + name, engine
+                    view.controls(ui, flow, str)
+                    raw = name in ("walk.osv", "walk.lrv", "walk")
+                    self.assertEqual("Export a stitched 2:1 MP4" in view._actions["reason"], raw)
+                    self.assertEqual(view._actions["can_build"], not raw)
+
+    def test_pose_refinement_is_the_default_until_it_is_turned_off(self):
+        view, ui = self.plugin.CapturePanel(), self.form()
+        chosen = []
+        ui.combo.side_effect = lambda label, index, items: (True, chosen[-1]) if label == "Source" else (False, index)
+
+        def switch(mode):
+            chosen.append(mode)
+            view.source_fields(ui, str)
+            return view.enhancement, view.panorama_option(self.plugin.panels.main_panel.SOURCES[mode])
+
+        self.assertEqual(view.enhancement, "refine")
+        self.assertEqual(switch(2), ("refine", "prior"))
+        self.assertEqual(switch(3), ("refine", "prior"))
+        view.enhancement, view.panorama_method, view.add_depth = "roma", "rig", True
+        self.assertEqual(switch(2), ("refine", "prior"))
+        view.enhancement = view.panorama_method = "none"
+        self.assertEqual(switch(3), ("none", "none"))
+        self.assertEqual(switch(0), ("none", "none"))
+
+    def test_missing_refinement_tools_offer_a_way_to_continue(self):
+        localization = self.plugin.panels.localization
+        flow, ui = self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        tools = {"refine": ("colmap", "refine"), "prior": ("python", "colmap", "refine"), "none": ()}
+        self.missing.side_effect = lambda mode, engine, enhancement, *rest: tools[enhancement]
+        for language, mode, engine, reason in (
+                ("en", 0, "loopmap", "Install first · COLMAP, prior-pose-refine. Or set Enhancement to Off."),
+                ("zh", 3, "studio", "請先安裝 · 模型環境、COLMAP、prior-pose-refine。也可以將重建強化設為關閉。")):
+            with self.subTest(language=language):
+                view, tr = self.plugin.CapturePanel(), localization.translator(language)
+                view.mode, view.engine, view.source, view._pending = mode, engine, "/input.mp4", "build"
+                view.confirmed["loopmap"] = True
+                view.controls(ui, flow, tr)
+                self.assertEqual((view._actions["reason"], view._actions["can_build"]), (reason, False))
+                flow.prepare.assert_not_called()
+                view.enhancement = view.panorama_method = "none"
+                view._pending = "build"
+                view.controls(ui, flow, tr)
+                self.assertTrue(view._actions["can_build"])
+                self.assertEqual(flow.prepare.call_args.kwargs["enhancement"], "none")
+                flow.prepare.reset_mock()
+
+    def test_setup_is_checked_again_after_a_change_or_two_seconds(self):
+        view = self.plugin.CapturePanel()
+        view.source = "/photos"
+        clock = self.plugin.panels.main_panel.time
+        with patch.object(clock, "monotonic", return_value=100) as now:
+            self.missing.return_value = ("colmap",)
+            for _ in range(3):
+                self.assertEqual(view.missing("photos", "refine", "loopmap"), (("colmap",), False))
+            # Once with the enhancement and once without it.
+            self.assertEqual(self.missing.call_count, 2)
+            view.missing("photos", "none", "loopmap")
+            self.assertEqual(self.missing.call_count, 3)
+            self.missing.return_value = ()
+            now.return_value = 102
+            self.assertEqual(view.missing("photos", "none", "loopmap"), ((), False))
+
+    def test_guide_links_match_headings_in_both_languages(self):
+        localization, panel = self.plugin.panels.localization, self.plugin.panels.main_panel
+        self.assertLessEqual({section for _, section in panel.SETUP.values()}, localization.GUIDES.keys())
+        for section in localization.GUIDES:
+            for language in ("en", "zh"):
+                with self.subTest(section=section, language=language):
+                    page, _, anchor = localization.guide_url(language, section).partition("#")
+                    self.assertTrue(page.startswith(localization.SITE))
+                    text = (ROOT / page.removeprefix(localization.SITE)).read_text(encoding="utf-8")
+                    titles = re.findall(r"^#{1,6} (.+)$", text, re.M)
+                    self.assertIn(unquote(anchor), {
+                        re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles})
+
+    def test_running_job_says_where_the_result_will_open(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.state = "working"
+        for generation, text in ((3, "opens here automatically"), (None, "click Import dataset")):
+            flow.auto_generation = generation
+            view.controls(ui, flow, str)
+            self.assertIn(text, ui.text_wrapped.call_args.args[0])
+        ui.reset_mock()
+        flow.cancel.set()
+        view.controls(ui, flow, str)
+        ui.text_wrapped.assert_not_called()
 
     def test_submit_uses_current_inputs_once_and_ignores_stale_clicks(self):
         self.plugin.on_load()
@@ -634,6 +786,9 @@ class PanelTests(unittest.TestCase):
         view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
         self.assertEqual(view._header["caption"], "已精修姿態 · LoopMap 補點 4,321 個")
         self.assertEqual((view._header["value1"], view._header["value3"]), ("96", "0.95 px"))
+        flow.reconstruction_summary = {"Kept original face poses": "Refinement failed · matching.log"}
+        view.update_summary(flow, self.plugin.panels.localization.translator("zh-TW"))
+        self.assertEqual(view._header["caption"], "沿用原始姿態 · 精修失敗 · matching.log")
         flow.reconstruction_summary = {"Kept original face poses": "", "LoopMap skipped": "Insufficient depth agreement"}
         view.update_summary(flow, str)
         self.assertEqual(view._header["caption"], "Kept original face poses · LoopMap skipped")
@@ -701,6 +856,8 @@ class PanelTests(unittest.TestCase):
     def test_ready_caption_preserves_the_actual_enhancement_result(self):
         view = self.plugin.CapturePanel()
         for event, localized in (("Poses refined", "已精修姿態"),
+                                 ("Kept original poses · Refinement failed · matching.log", "沿用原始姿態 · 精修失敗 · matching.log"),
+                                 ("Kept original poses · Needs at least three views", "沿用原始姿態 · 至少需要三張影像"),
                                  ("RoMa extra points · 5,151", "RoMa 新增點數 · 5,151"),
                                  ("RoMa extra points · 0", "RoMa 新增點數 · 0")):
             flow = self.plugin.Workflow()
@@ -737,6 +894,10 @@ class PanelTests(unittest.TestCase):
             view.result(ui, flow, tr)
             self.assertEqual([c.args[0] for c in ui.text_wrapped.call_args_list],
                              [timing, device + " · Example GPU"])
+            flow.project = Path("/run/scene.licht")
+            view.result(ui, flow, tr)
+            self.assertIn(tr("Files"), ui.text_wrapped.call_args.args[0])
+            flow.project = None
 
     def test_training_state_reports_real_iterations_and_errors(self):
         flow = self.plugin.Workflow()
@@ -799,6 +960,8 @@ class PanelTests(unittest.TestCase):
         stages = [view.model_step(title) for title in events]
         self.assertEqual(stages, sorted(stages))
         self.assertEqual(stages[-1], (14, 14))
+        for outcome in ("Kept original face poses", "Kept original poses"):
+            self.assertEqual(view.model_step(outcome), stages[-1])
         view.enhancement = "roma"
         self.assertEqual(view.model_step("Checking feature support"), (9, 11))
         self.assertEqual(view.model_step("RoMa matching"), (10, 11))
@@ -839,6 +1002,7 @@ class PanelTests(unittest.TestCase):
         self.addCleanup(self.plugin.on_unload)
         flow = self.plugin.flow
         view, doc = self.plugin.CapturePanel(), Mock()
+        view.enhancement = "none"
         view.on_mount(doc)
         doc.create_data_model.return_value.bind_event.assert_called_once_with("submit", view.submit)
         handle = doc.create_data_model.return_value.get_handle.return_value

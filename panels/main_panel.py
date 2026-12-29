@@ -6,13 +6,14 @@ import time
 
 import lichtfeld as lf
 
-from ..bridge import DEFAULT_SAMPLE_FPS, MODES, sample_rate
-from ..models import ENGINES, VIEWS, default_limit, image_edge
+from ..bridge import DEFAULT_SAMPLE_FPS, MODES, VIDEOS, sample_rate
+from ..models import ENGINES, VIEWS, default_limit, image_edge, missing_setup
 from ..providers import engines
 from ..reconstruction import adjacent_workspace
 from ..slam import SlamOptions
+from ..workflow import PANEL_ID, empty_project
 from .estimate import CaptureEstimate, Sampling
-from .localization import translator
+from .localization import GUIDES, guide_url, translator
 from .summary import activity, clock, empty_summary, summary
 
 
@@ -42,11 +43,21 @@ ENHANCEMENT_STEPS = {
     ),
     "roma": (("Checking feature support", "Loading RoMa v2"), ("RoMa matching", "RoMa extra points")),
 }
-FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face poses")
+# Component, its name in the panel and its section in docs/setup.md.
+SETUP = {
+    "python": ("model environment", "install"),
+    "loopmap": ("LoopMap weights", "install"),
+    "omega": ("VGGT-Omega weights", "install"),
+    "colmap": ("COLMAP", "install"),
+    "refine": ("prior-pose-refine", "install"),
+    "roma": ("RoMa v2", "enhancements"),
+    "ffmpeg": ("FFmpeg", "install"),
+}
+FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face poses", "Kept original poses")
 
 
 class CapturePanel(lf.ui.Panel):
-    id = "lichtfeld_capture_bridge.panel"
+    id = PANEL_ID
     label = "Capture Bridge"
     space = lf.ui.PanelSpace.MAIN_PANEL_TAB
     order = 210
@@ -60,12 +71,14 @@ class CapturePanel(lf.ui.Panel):
         self._activity = []
         self._pending = self._scroll = self._last_stage = None
         self._actions = {}
+        self._guide = ""
+        self._setup = None, 0, ((), False)
         self.mode = 0
         self.engine = "loopmap"
         self.engines_by_mode = {}
         self.engine_label = "LoopMap"
-        self.enhancement = "none"
-        self.panorama_method = "none"
+        self.enhancement = "refine"
+        self.panorama_method = "prior"
         self.add_depth = False
         self.checkpoints = {}
         self.confirmed = {}
@@ -123,9 +136,13 @@ class CapturePanel(lf.ui.Panel):
         self._was_busy = flow.busy
 
     def submit(self, handle, event, args):
-        # Consume a click on the next draw, after Studio has committed edited fields.
         if not args or not self._header["show_actions"]:
             return
+        if args[0] == "guide":
+            if self._guide:  # The last draw may have finished the step while the button was still visible.
+                lf.ui.open_url(guide_url(lf.ui.get_current_language(), self._guide))
+            return
+        # Consume a click on the next draw, after Studio has committed edited fields.
         self._pending = str(args[0])
         handle.request_update()
         lf.ui.request_redraw()
@@ -168,6 +185,8 @@ class CapturePanel(lf.ui.Panel):
                 ui.text_wrapped(f"{tr('Preparation')} {clock(flow.preparation_seconds)} · {imported}")
             if gpu := flow.reconstruction_summary.get("GPU"):
                 ui.text_wrapped(tr("Worker GPU") + " · " + gpu)
+            if flow.project and flow.message == "Training complete":
+                ui.text_wrapped(tr("Explore the trained scene in the 3D view. Files shows the project location."))
         else:
             ui.text_wrapped(tr(flow.message))
         if flow.cache_hits:
@@ -445,8 +464,10 @@ class CapturePanel(lf.ui.Panel):
                 self.video_range, self.start, self.end = 0, 0, 0
             self.photo_range = 0
             self.avoid_seams = False
-            self.enhancement = "none"
-            self.panorama_method, self.add_depth = "none", False
+            # Start every source with pose refinement, unless it was turned off.
+            self.enhancement = "refine" if self.enhancement != "none" else "none"
+            self.panorama_method = "prior" if self.panorama_method != "none" else "none"
+            self.add_depth = False
         folder = mode in ("photos", "panorama", "dataset", "videos")
         self.source = self.path_field(ui, tr, tr("Folder") if folder else tr("File"), self.source, folder)
         if mode == "dataset":
@@ -464,10 +485,10 @@ class CapturePanel(lf.ui.Panel):
         use_model = self.engine != "studio"
         ui.separator()
         if mode == "panorama":
-            ui.text_wrapped(tr("Select a sequence of upright, stitched 2:1 photos."))
+            ui.text_wrapped(tr("Stitched 2:1 photos from any 360° camera, upright and in capture order."))
         if mode == "spherical":
             if not self.source:
-                ui.text_wrapped(tr("Choose stitched 2:1 video, MAX2 .360 or experimental INSV with Studio SLAM."))
+                ui.text_wrapped(tr("A stitched 2:1 video from any 360° camera, or an original MAX2 .360."))
             if self.source.lower().endswith(".360") and use_model and self.engine not in ENGINES:
                 ui.text_wrapped(tr("MAX2 uses the first frames up to the limit. Check seams and available disk space."))
         return mode
@@ -551,6 +572,8 @@ class CapturePanel(lf.ui.Panel):
                 ui.text_wrapped(tr("Use 3+ overlapping panoramas with prior-pose-refine."))
             else:
                 ui.text_wrapped(tr("Use 3+ overlapping views from one lens."))
+        elif self.enhancement == "none":
+            ui.text_wrapped(tr("Pose refinement usually gives sharper training results."))
         elif self.enhancement == "roma":
             ui.text_wrapped(tr("Experimental. Adds verified points and keeps camera poses fixed."))
         self.model_access(ui, tr, self.engine)
@@ -576,6 +599,10 @@ class CapturePanel(lf.ui.Panel):
             if (flow.state in ("working", "opening") and not flow.cancel.is_set()
                     and ui.button_styled(tr("Cancel reconstruction"), "secondary", (-1, 0))):
                 flow.cancel.set()
+            if flow.state == "working" and not flow.cancel.is_set():
+                ui.text_wrapped(tr("Keep this empty project open. The result opens here automatically.")
+                                if flow.auto_generation is not None else
+                                tr("When this finishes, open an empty project and click Import dataset."))
             return
         if flow.state in ("prepared", "ready", "done") and not self.result(ui, flow, tr):
             return
@@ -602,6 +629,44 @@ class CapturePanel(lf.ui.Panel):
             flow.history.clear()
         self.actions(flow, tr, mode, sampling, slam)
 
+    def missing(self, mode, enhancement, model):
+        """Look for the required components at most every two seconds, or when the job changes.
+
+        Also tells whether the job could start with Enhancement off.
+        """
+        job = mode, self.engine, enhancement, self.checkpoints.get(model, ""), self.source.strip()
+        previous, checked, result = self._setup
+        if job != previous or time.monotonic() - checked >= 2:
+            missing = missing_setup(*job)
+            optional = bool(missing) and enhancement != "none" and not missing_setup(mode, self.engine, "none", *job[3:])
+            result = missing, optional
+            self._setup = job, time.monotonic(), result
+        return result
+
+    def next_step(self, tr, mode, invalid, missing, optional, confirmed):
+        """Say what is left to do. Returns the text, whether it is a warning and the matching guide section."""
+        if not self.source.strip():
+            text, section = {
+                "photos": (tr("Choose a folder of overlapping photos."), "photos"),
+                "video": (tr("Choose a video."), "video"),
+                "panorama": (tr("Choose a folder of stitched 360° photos."), "360-photos"),
+                "spherical": (tr("Choose a 360° video."), "360-video"),
+                "dataset": (tr("Choose a COLMAP folder with images and sparse."), "how-to-use"),
+                "videos": (tr("Choose a folder of overlapping videos."), "how-to-use")}[mode]
+            return text, False, section
+        if invalid:
+            return invalid, True, ""
+        if missing:
+            names = tr(", ").join(tr(SETUP[name][0]) for name in missing)
+            text = (tr("Install first · {names}. Or set Enhancement to Off.") if optional
+                    else tr("Install first · {names}"))
+            return text.format(names=names), True, SETUP[missing[0]][1]
+        if not confirmed:
+            return tr("Read the model terms, then tick Research use."), False, "research-models"
+        if mode != "dataset" and not empty_project(lf):
+            return tr("This project has content. Open an empty project to load the result automatically."), False, ""
+        return "", False, ""
+
     def actions(self, flow, tr, mode, sampling, slam):
         invalid = ""
         end = slam.end if slam else sampling.end
@@ -609,6 +674,9 @@ class CapturePanel(lf.ui.Panel):
             invalid = tr("Choose 360 video for this recording.")
         elif mode == "spherical" and self.source.lower().endswith(".insv") and not slam:
             invalid = tr("Choose Studio SLAM for INSV or use a stitched 2:1 video.")
+        elif (mode == "spherical" and self.source.strip() and not Path(self.source.strip()).is_dir()
+              and Path(self.source.strip()).suffix.lower() not in VIDEOS | {".360", ".insv"}):
+            invalid = tr("Export a stitched 2:1 MP4 from your camera's app, then choose that file.")
         elif sampling.start < 0:
             invalid = tr("Start time must be a nonnegative whole number of seconds.")
         elif end and end <= sampling.start:
@@ -624,11 +692,15 @@ class CapturePanel(lf.ui.Panel):
         enhancement = self.enhancement if self.engine in ENGINES else self.panorama_option(mode)
         model = "loopmap" if enhancement.endswith("_loopmap") else self.engine
         confirmed = mode == "dataset" or model not in ENGINES or self.confirmed.get(model, False)
-        reason = tr("Confirm the research terms for the selected model.") if allowed and not confirmed else invalid
+        missing, optional = self.missing(mode, enhancement, model) if allowed else ((), False)
+        reason, warning, self._guide = self.next_step(tr, mode, invalid, missing, optional, confirmed)
+        ready = allowed and confirmed and not missing
         interactive = slam is not None and mode != "photos"
         track = mode == "video" and slam is None
         self._actions = dict(
-            show_actions=True, can_build=allowed and confirmed, can_open=allowed, reason=reason,
+            show_actions=True, can_build=ready, can_open=allowed, reason=reason, warning=warning,
+            guide_label={"README": tr("How to use"), "THIRD_PARTY_NOTICES": tr("Model terms"),
+                         "docs/setup": tr("Installation guide")}[GUIDES[self._guide][0]] if self._guide else "",
             show_preview=interactive, show_track=track,
             submit_label=tr("Check dataset") if mode == "dataset" else tr("Reconstruct"),
             interactive_label=tr("Interactive · Studio Capture"), preview_label=tr("Live tracking"),
@@ -641,7 +713,7 @@ class CapturePanel(lf.ui.Panel):
             flow.track_video(lf, self.source)
             return
         preview = interactive and self._pending in ("preview", "review")
-        if preview or (self._pending == "build" and confirmed):
+        if preview or (self._pending == "build" and ready):
             flow.prepare(lf, mode, self.source, self.workspace if self.custom_workspace else "",
                          self.engine, sampling.fps, sampling.limit,
                          checkpoint="" if preview else self.checkpoints.get(model, ""),

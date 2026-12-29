@@ -329,6 +329,70 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue(refine.call_args.kwargs["panorama"])
             self.status.assert_any_call("Kept original face poses · Too few reliable matches")
 
+    def test_failed_360_refinement_keeps_the_original_and_can_still_add_points(self):
+        native = importlib.import_module(pkg.__name__ + ".worker.native_refine")
+        source = self.root / "dataset"
+        source.mkdir()
+        error = RuntimeError("colmap failed. See /private/refined/work/matching.log")
+
+        def finish(cmd, log, cancel, status):
+            self.assertEqual(cmd[cmd.index("--skip-prior") + 1], "refinement_failed")
+            self.assertNotIn("--aligned", cmd)
+            info = dict(enhanced=False, calibration=dict(accepted=False, reason="refinement_failed"),
+                        depth=dict(added=0, reason="no_cuda"))
+            (Path(cmd[4]) / "fusion.json").write_text(json.dumps(info))
+
+        for weights in (None, "weights"):
+            with (self.subTest(weights=weights), patch.object(jobs, "run_command", side_effect=finish) as run,
+                  patch.object(jobs, "_prior_skip_reason", return_value=None),
+                  patch.object(native, "refine", side_effect=error)):
+                result = jobs._enhance_panorama((["python", "-I", "worker"], weights, "helper"), source,
+                                                self.root, None, self.cancel, self.status, engine="loopmap")
+                self.assertEqual(result, source)
+                self.assertEqual("--checkpoint" in run.call_args.args[0], bool(weights))
+            self.status.assert_any_call("Kept original face poses · Refinement failed · matching.log")
+            self.assertEqual(json.loads((self.root / "fusion.json").read_text())["calibration"]["reason"],
+                             "refinement_failed")
+
+        def cancelled(*args, **kwargs):
+            self.cancel.set()
+            raise error
+
+        with (patch.object(jobs, "run_command") as run, patch.object(jobs, "_prior_skip_reason", return_value=None),
+              patch.object(native, "refine", side_effect=cancelled), self.assertRaises(InterruptedError)):
+            jobs._enhance_panorama((["python", "-I", "worker"], None, "helper"), source,
+                                   self.root, None, self.cancel, self.status, engine="loopmap")
+        run.assert_not_called()
+
+    def test_failed_360_worker_or_validation_keeps_the_original_dataset(self):
+        source = self.root / "dataset"
+        for number, (error, reason) in enumerate((
+                (RuntimeError("python failed. See /private/enhancement.log"), "Refinement failed · enhancement.log"),
+                (ValueError("Refinement did not retain the full capture."),
+                 "Refinement failed · Refinement did not retain the full capture."),
+                (InterruptedError("Cancelled"), None), (RuntimeError("python failed. See /private/enhancement.log"), None))):
+            self.status.reset_mock()
+            self.cancel.clear()
+
+            def enhance(*args, **kwargs):
+                if number == 3:
+                    self.cancel.set()
+                raise error
+
+            with (self.subTest(number=number), patch.object(jobs.bridge, "inspect", return_value={"route": "equirect"}),
+                  patch.object(jobs, "_panorama_worker"), patch.object(jobs, "export_dataset", return_value=source),
+                  patch.object(jobs, "validate_dataset", side_effect=lambda dataset: dataset),
+                  patch.object(jobs, "_enhance_panorama", side_effect=enhance)):
+                args = ("spherical", str(self.file), str(self.root), "loopmap", 2, 3, self.cancel, self.status)
+                if reason:
+                    dataset, _ = jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                    self.assertEqual(dataset, source)
+                    self.status.assert_called_with(f"Kept original face poses · {reason}")
+                else:
+                    with self.assertRaises(InterruptedError):
+                        jobs.reconstruct(*args, enhancement="refine", acknowledged=True)
+                    self.assertFalse(any("Kept" in str(call) for call in self.status.mock_calls))
+
     def test_larger_faces_reach_the_worker_only_after_refinement_and_only_if_projected(self):
         native = importlib.import_module(pkg.__name__ + ".worker.native_refine")
         source = self.root / "dataset"

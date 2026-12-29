@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,10 +27,33 @@ else:
 # Largest panorama faces for SIFT and for the refined training images.
 MATCHING_EDGE = 768
 TRAINING_EDGE = 1104
+COLMAP_NEEDED = 4,  # Earlier versions lack the FeatureExtraction and BundleAdjustmentCeres options.
+
+
+def find_colmap():
+    """An explicit choice comes first, then the copy from install.py, then PATH."""
+    chosen = os.environ.get("CAPTURE_BRIDGE_COLMAP")
+    if chosen:
+        return shutil.which(str(Path(chosen).expanduser()))
+    installed = Path.home() / ".local/share/lichtfeld-capture-bridge/colmap/bin" / (
+        "colmap.exe" if os.name == "nt" else "colmap")
+    return str(installed) if installed.is_file() else shutil.which("colmap")
+
+
+def colmap_version(command):
+    """Version numbers of a COLMAP executable. Empty if it does not start."""
+    try:
+        text = subprocess.run([str(command), "-h"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    found = re.search(rb"COLMAP (\d+(?:\.\d+)*)", text)
+    return tuple(map(int, found[1].split(b"."))) if found else ()
 
 
 class InsufficientSupport(Exception):
-    """Optional virtual camera refinement did not constrain enough poses."""
+    """The images do not constrain enough poses. The original poses stay usable."""
 
 
 class FeatureProgress:
@@ -102,7 +126,7 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
 
     view_dir receives larger panorama faces for project_views. The caller owns it.
     """
-    colmap = shutil.which("colmap")
+    colmap = find_colmap()
     if not colmap:
         raise ValueError("Set up prior-pose-refine and COLMAP first.")
     work = job / "refined" / "work"
@@ -164,8 +188,8 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
                 run_command(args, log, cancel, status=status)
         except RuntimeError as error:
             # COLMAP and the helper explicitly reject underconstrained solutions.
-            # Installation, I/O and execution failures must still reach the user.
-            if panorama and name in ("align", "restore"):
+            # Name the log of any other failure. The caller keeps the original poses either way.
+            if name in ("align", "restore"):
                 text = log.read_text(encoding="utf-8", errors="replace")
                 if ((name == "align" and "=> Alignment failed" in text)
                         or (name == "restore" and "restore-prior-poses: only " in text)):
@@ -226,11 +250,10 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
               "--Mapper.num_threads", 16, "--Mapper.ba_global_max_refinements", 2,
               "--Mapper.max_extra_param", "1e9", gpu_flag="--Mapper.ba_use_gpu",
               label=f"Triangulating points · {progress}")
-        if panorama:
-            # A face needs at least 20 distinct observations to qualify.
-            with (tri / "points3D.bin").open("rb") as stream:
-                if struct.unpack("<Q", stream.read(8))[0] < 20:
-                    raise InsufficientSupport
+        # A view needs at least 20 distinct observations to qualify.
+        with (tri / "points3D.bin").open("rb") as stream:
+            if struct.unpack("<Q", stream.read(8))[0] < 20:
+                raise InsufficientSupport
         stage(f"ba_{i}", colmap, "bundle_adjuster", "--input_path", tri, "--output_path", bundle,
               "--BundleAdjustmentCeres.max_num_iterations", 15,
               gpu_flag="--BundleAdjustmentCeres.use_gpu", label=f"Refining poses · {progress}")

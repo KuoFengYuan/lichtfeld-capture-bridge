@@ -17,7 +17,7 @@ from .job_files import active, remove_interrupted, remove_refinement
 from .capture_media import Capture, prepare_capture
 from .slam import SlamOptions, check_views, run_slam
 from .providers import run_provider
-from .models import ENGINES, export_dataset, panorama_helper, runtime, worker_python
+from .models import ENGINES, export_dataset, panorama_helper, refinement_failure, runtime, worker_python
 
 
 def host_command():
@@ -111,6 +111,7 @@ def _enhance_panorama(worker, source, job, capture, cancel, status, *, setup_sec
     with tempfile.TemporaryDirectory(dir=job) as folder:
         scratch = Path(folder)
         args = [*command, str(source), folder]
+        failure = None
         if helper:
             from .worker.native_refine import InsufficientSupport, refine
 
@@ -124,6 +125,13 @@ def _enhance_panorama(worker, source, job, capture, cancel, status, *, setup_sec
                         reason = "insufficient_motion"
                 except InsufficientSupport:
                     reason = "insufficient_support"
+                except InterruptedError:
+                    raise
+                except (OSError, RuntimeError, ValueError) as error:
+                    if cancel.is_set():
+                        raise InterruptedError("Cancelled") from error
+                    # The worker can still add LoopMap points to the original poses.
+                    reason, failure = "refinement_failed", refinement_failure(error)
             args.extend(["--skip-prior", reason] if reason else ["--aligned", str(aligned)])
             if not reason and views.is_dir():
                 # Train on the detail in the original panoramas, not on the model's small input.
@@ -159,7 +167,7 @@ def _enhance_panorama(worker, source, job, capture, cancel, status, *, setup_sec
                       "unsupported_layout": "Unsupported camera layout",
                       "no_gain": "No reliable improvement",
                       "large_correction": "Correction too large"}.get(calibration.get("reason"), "Too few reliable matches")
-            status(f"Kept original face poses · {reason}")
+            status(f"Kept original face poses · {failure or reason}")
         elif helper:
             status(f"Poses refined · {calibration['updated']:,} / {calibration['views']:,}")
             remove_refinement(job)
@@ -262,12 +270,21 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
 
         if cancel.is_set():
             raise InterruptedError("Cancelled")
+        refined = result != job / "dataset"
         result = validate_dataset(result)
         if worker:
-            result = _enhance_panorama(worker, result, job, capture, cancel, status,
-                                       setup_seconds=setup_seconds, engine=engine)
-        elif not native and enhancement == "refine":
+            try:
+                result = _enhance_panorama(worker, result, job, capture, cancel, status,
+                                           setup_seconds=setup_seconds, engine=engine)
+            except InterruptedError:
+                raise
+            except (OSError, RuntimeError, ValueError) as error:
+                if cancel.is_set():
+                    raise InterruptedError("Cancelled") from error
+                status(f"Kept original face poses · {refinement_failure(error)}")
+        elif not native and enhancement == "refine" and refined:
             # Grouped cameras report their own accepted or rejected corrections above.
+            # Single-lens captures that kept their original poses have already said why.
             status("Poses refined")
             remove_refinement(job)
         return result, job

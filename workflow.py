@@ -14,6 +14,7 @@ from .providers import PREFIX, resolve_worker
 from .reconstruction import reconstruct, validate_dataset
 from .slam import SlamOptions
 
+PANEL_ID = "lichtfeld_capture_bridge.panel"
 TRAINING_STATES = ("starting", "training", "paused", "finishing")
 
 
@@ -157,7 +158,7 @@ class Workflow:
         self.state, self.message = "loading", "Waiting for Studio to load the training images"
 
     def save_preview(self, host):
-        self.state, self.message = "ready", "Review the scene and Studio training settings."
+        self.state, self.message = "ready", "Check the cameras and points in the 3D view, then start training."
         if self.project is None:
             return
         try:
@@ -190,7 +191,7 @@ class Workflow:
                 elif time.monotonic() - self.since < 10:
                     return
             if entry:
-                self.state, self.message = "ready", "Review the scene and Studio training settings."
+                self.state, self.message = "ready", "Check the cameras and points in the 3D view, then start training."
                 return
         except (AttributeError, OSError, RuntimeError, ValueError):
             pass
@@ -271,7 +272,7 @@ class Workflow:
                 elif title in ("LoopMap batch", "VGGT-Omega batch") and self.batch is not None:
                     self.batch = detail.partition(" · ")[0]
                 elif title in ("Tracked frames", "Exported views", "Some clips have no exported views",
-                               "Faces aligned", "Poses refined", "Kept original face poses",
+                               "Faces aligned", "Poses refined", "Kept original face poses", "Kept original poses",
                                "LoopMap points added", "LoopMap skipped", "RoMa extra points"):
                     self.reconstruction_summary[title] = detail
                 if self.history and self.history[-1][1] == title:
@@ -338,6 +339,8 @@ class Workflow:
         if self.state == "ready" and self._import_started is not None:
             self.import_seconds = time.monotonic() - self._import_started
             self._import_started = None
+            # Studio switches to its Training tab after every import. Come back to show the next step.
+            host.ui.set_main_panel_active_tab(PANEL_ID)
         elif self.state == "prepared":
             self._import_started = self.import_seconds = None
         self.lens_action = required_lens_action(host) if self.state == "ready" else ""

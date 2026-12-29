@@ -133,7 +133,8 @@ if __name__ == "__main__":
         prior = parser.add_mutually_exclusive_group()
         prior.add_argument("--aligned", type=Path)
         prior.add_argument("--skip-prior", choices=(
-            "too_few_groups", "too_few_captures", "insufficient_points", "insufficient_motion", "insufficient_support"))
+            "too_few_groups", "too_few_captures", "insufficient_points", "insufficient_motion", "insufficient_support",
+            "refinement_failed"))
         parser.add_argument("--checkpoint")
         parser.add_argument("--views", type=Path, help="Larger images of the same faces, moved into the dataset")
         args = parser.parse_args()

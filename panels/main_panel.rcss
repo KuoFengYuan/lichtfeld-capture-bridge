@@ -103,6 +103,9 @@
     .cb-num { display: none; }
     .cb-step { font-size: 11dp; }
     .cb-stats { gap: 2dp; }
+    .cb-key { font-size: 10dp; }
     .cb-value { font-size: 11dp; }
     .cb-panel #im-root .setting-row > .prop-label { min-width: 86dp; }
+    .cb-panel #im-root .setting-slider { min-width: 40dp; }
+    .cb-panel #im-root .slider-value { width: 24dp; }
 }

@@ -13,7 +13,7 @@ def clock(seconds):
 def empty_summary():
     return dict(stage=1, source_label="", recon_label="", train_label="", title="", caption="", badge="",
                 activity_label="", show_actions=False, show_preview=False, show_track=False,
-                can_open=False, can_build=False, reason="", submit_label="", interactive_label="",
+                can_open=False, can_build=False, reason="", warning=False, guide_label="", submit_label="", interactive_label="",
                 preview_label="", preview_hint="", review_label="", review_hint="", track_label="",
                 progress_pct=-1, ready=False, alert=False,
                 key1="", value1="", key2="", value2="", key3="", value3="")
@@ -117,10 +117,11 @@ def _ready(data, flow, tr, metrics, name, elapsed):
         if title == "Some clips have no exported views":
             data.update(alert=True, ready=False, title=tr("Partial reconstruction"),
                         caption=tr("Views from {count} clips. Check overlap and keyframe settings.").format(count=detail))
-        if title in ("Faces aligned", "Poses refined", "Kept original face poses"):
+        kept = title in ("Kept original face poses", "Kept original poses")
+        if kept or title in ("Faces aligned", "Poses refined"):
             outcomes.append(tr(title))
-            if title == "Kept original face poses" and detail:
-                outcomes.append(tr(detail))
+            if kept and detail:
+                outcomes.extend(tr(part) for part in detail.split(" · "))
         if title == "RoMa extra points":
             outcomes.extend((tr(title), detail))
         if title == "LoopMap points added":

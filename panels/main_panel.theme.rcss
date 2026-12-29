@@ -24,4 +24,5 @@
 .cb-time, .cb-detail { color: @{text_dim}; }
 .cb-record { border-left-color: @{alpha(primary,0.35)}; }
 .cb-actions { border-top-color: @{border}; }
-.cb-reason { color: @{text}; border-left-color: @{warning}; background-color: @{alpha(warning,0.08)}; }
+.cb-reason { color: @{text}; border-left-color: @{primary}; background-color: @{alpha(primary,0.08)}; }
+.cb-reason.warning { border-left-color: @{warning}; background-color: @{alpha(warning,0.08)}; }

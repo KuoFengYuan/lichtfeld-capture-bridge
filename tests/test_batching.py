@@ -550,7 +550,7 @@ class NativeRefine(unittest.TestCase):
                 if fail[2]:
                     raise fail[2]("stage failed")
 
-        with (patch.object(native_refine.shutil, "which", return_value="colmap"),
+        with (patch.object(native_refine, "find_colmap", return_value="colmap"),
               patch.dict("os.environ", CAPTURE_BRIDGE_REFINE_DEVICE=mode, CUDA_VISIBLE_DEVICES=visible)):
             native_refine.refine(self.job, "python", self.job / "prior_pose_refine.py",
                                  cancel, self.events.append, execute, panorama=panorama,
@@ -617,20 +617,20 @@ class NativeRefine(unittest.TestCase):
         self.assertNotIn("triangulate_1", self.commands)
         self.assertIn(str(self.work / "ba0"), self.commands["align"][0])
 
-    def test_underconstrained_panorama_refinement_is_distinct_from_runtime_failure(self):
+    def test_underconstrained_refinement_is_distinct_from_runtime_failure(self):
         from worker.native_refine import InsufficientSupport
 
-        with self.assertRaises(InsufficientSupport):
-            self.simulate(panorama=True, points=19)
-        self.assertNotIn("ba_0", self.commands)
-        for step, text in (("align", "=> Alignment failed"),
-                           ("restore", "restore-prior-poses: only 2 frames have at least 20 observations")):
-            with self.subTest(step=step), self.assertRaises(InsufficientSupport):
-                self.simulate(panorama=True, fail=(step, text, RuntimeError))
-            with self.assertRaises(RuntimeError):
-                self.simulate(panorama=True, fail=(step, "read error", RuntimeError))
-            with self.assertRaises(RuntimeError):
-                self.simulate(panorama=False, fail=(step, text, RuntimeError))
+        for panorama in (True, False):
+            with self.subTest(panorama=panorama), self.assertRaises(InsufficientSupport):
+                self.simulate(panorama=panorama, points=19)
+            self.assertNotIn("ba_0", self.commands)
+            for step, text in (("align", "=> Alignment failed"),
+                               ("restore", "restore-prior-poses: only 2 frames have at least 20 observations")):
+                with self.subTest(panorama=panorama, step=step):
+                    with self.assertRaises(InsufficientSupport):
+                        self.simulate(panorama=panorama, fail=(step, text, RuntimeError))
+                    with self.assertRaises(RuntimeError):
+                        self.simulate(panorama=panorama, fail=(step, "read error", RuntimeError))
 
     def test_refine_keeps_stages_separate_and_merges_without_second_image_export(self):
         self.simulate()

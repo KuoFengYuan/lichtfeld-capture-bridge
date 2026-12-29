@@ -12,7 +12,7 @@ Camera trajectories can drift. Depth maps and point clouds may have only relativ
 
 ## What ships
 
-The plugin package contains the bridge source, manifest, documentation and license. No Studio binary, other plugin source, model code, checkpoints, FFmpeg executable, camera SDK, raw media or trained scene is included. Keep this notice and the GPL text with redistributed copies. Preserve relevant attribution, identify modifications and comply with the GPL corresponding-source requirements when conveying builds.
+The plugin package contains the bridge source, manifest, documentation and license. No Studio binary, other plugin source, model code, checkpoints, FFmpeg executable, camera SDK, raw media or trained scene is included. The user runs `install.py` to download the optional parts below from their original sources. Keep this notice and the GPL text with redistributed copies. Preserve relevant attribution, identify modifications and comply with the GPL corresponding-source requirements when conveying builds.
 
 ## Host and optional worker
 
@@ -20,6 +20,7 @@ The plugin package contains the bridge source, manifest, documentation and licen
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/LICENSE) is GPL-3.0-or-later with a specific [NVIDIA GPU library exception](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/LICENSE-EXCEPTION.txt). The host exception is specific to its terms. Review it before redistributing a host build.
 - Host components [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/external/anycalib/MODEL_CARD.md) and [DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/external/da3/MODEL_CARD.md) are identified by the host as Apache-2.0 for code and weights. Studio SLAM defaults to sparse tracking. Optional dense depth and masking use Studio’s own resources and settings.
 - The checkout downloader uses [Hugging Face Hub](https://github.com/huggingface/huggingface_hub) ([Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)). [Checkpoint pins](worker/checkpoints.py) use the official file sizes and SHA-256 values. The ZIP omits the downloader.
+- On Linux, [the installer](install.py) downloads [micromamba 2.10.0](https://github.com/mamba-org/micromamba-releases/releases/tag/2.10.0-1) ([BSD-3-Clause](https://github.com/mamba-org/mamba/blob/main/LICENSE)) to install the [conda-forge COLMAP package](https://github.com/conda-forge/colmap-feedstock) and its dependencies, then removes it. The CUDA build includes NVIDIA libraries under their own terms. On Windows it downloads the [official COLMAP 4.1.1 archive](https://github.com/colmap/colmap/releases/tag/4.1.1). Pinned SHA-256 values cover micromamba, the Windows archive and the refinement helper.
 - The local worker uses [PyTorch](https://github.com/pytorch/pytorch/blob/v2.9.1/LICENSE) (BSD), [SciPy](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt) (BSD), [OpenCV](https://github.com/opencv/opencv/blob/4.11.0/LICENSE) (Apache-2.0), [einops](https://github.com/arogozhnikov/einops/blob/main/LICENSE) (MIT), [Safetensors](https://github.com/huggingface/safetensors/blob/main/LICENSE) (Apache-2.0), NumPy and Pillow. GPU runtimes, drivers and wheels have separate terms, including the [CUDA EULA](https://docs.nvidia.com/cuda/eula/).
 - The six-face and optional dual-lens sampling directions reference [KuoFengYuan's SplatRig layout](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/src/splatrig/panorama.py) ([MIT](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/LICENSE)). Capture Bridge implements its own resampling, orientation consensus, depth sampling and export. It runs the official model APIs unmodified in a separate process. No other plugin is required.
 
@@ -60,6 +61,13 @@ GoPro Player and Insta360 Studio are vendor products under their respective term
 - Evaluation only · [TorchVision 0.24.1](https://github.com/pytorch/vision/blob/v0.24.1/LICENSE) (BSD-3-Clause), [Mask R-CNN ResNet-50 FPN v2, COCO_V1](https://docs.pytorch.org/vision/0.24/models/generated/torchvision.models.detection.maskrcnn_resnet50_fpn_v2.html) estimated areas likely to contain people. The checkpoint, masks and private recording stay local.
 - [Johan Edstedt et al., RoMa v2.0.0](https://github.com/Parskatt/RoMaV2/tree/6017158bfc3072fd4c5e16a0f67c34a7918375a4) (MIT) · [romav2.pt](https://github.com/Parskatt/RoMaV2/releases/tag/weights) · [Meta DINOv3 License](https://github.com/facebookresearch/dinov3/blob/adc254450203739c8149213a7a69d8d905b4fcfa/LICENSE.md). The worker redirects model loading to local files and filters correspondences before triangulation. Check the encoder terms separately.
 
+## Office, 360° video
+
+The project owner recorded the private 173.7 s GoPro MAX2 video. The README shows a short excerpt and renders in a 30-second animation for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The original recording, camera files and trained scenes stay local.
+
+- Reconstruction · Capture Bridge, Meta LoopMap, prior-pose-refine and COLMAP, as cited above.
+- Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) (GPL-3.0-or-later) trained the scenes. [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0) rendered them and FFmpeg encoded the animation.
+
 ## Corridor
 
 The project owner provided 881 private indoor photos. The README shows a 26-second render of the entrance, corridor and office for noncommercial research under the [LoopMap terms](THIRD_PARTY_NOTICES.md#research-models). The source photos, camera files, point clouds and trained models stay local.
@@ -75,10 +83,11 @@ The project owner supplied 405 private photos for this experiment. The README sh
 
 ## Seating area
 
-The project owner supplied 100 private indoor photos. The 16-second animation shows a rendered excerpt for noncommercial research under the LoopMap terms above. The original photos, camera files and trained scene stay local.
+The project owner supplied 100 private indoor photos. The 30-second opening animation shows reconstructed points and rendered views for noncommercial research under the LoopMap terms above. The original photos, camera files and trained scenes stay local.
 
 - Reconstruction · [Capture Bridge v0.2.0](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/2f1baeb4aa24db9cb6a8f1a9aca07665b8420b39) (GPL-3.0-or-later), Meta LoopMap and prior-pose-refine as cited above, [COLMAP 6b5b1a85](https://github.com/colmap/colmap/commit/6b5b1a855fcfe4ef809d20c1f8c6466172d38fa2) (BSD).
-- Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later), [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0), FFmpeg 6.1.1. The replay uses selected camera outlines, the reconstructed points and a custom upright camera path through the refined 3DGS scene.
+- Training and presentation · [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/2de8f4f491dd0d5a62128e94d253afb7f649adc9) (GPL-3.0-or-later), [gsplat](https://github.com/nerfstudio-project/gsplat/tree/c3d59bbb54f91d1c93f1a80dc86960c696b4a059) (Apache-2.0), FFmpeg 6.1.1.
+- Opening animation · [LichtFeld Studio 1080732c8](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) trained the scenes and [COLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) (BSD) refined the poses.
 
 ## Wietrznia
 
