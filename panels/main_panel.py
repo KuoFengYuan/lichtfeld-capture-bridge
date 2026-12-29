@@ -53,7 +53,7 @@ SETUP = {
     "roma": ("RoMa v2", "enhancements"),
     "ffmpeg": ("FFmpeg", "install"),
 }
-FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face poses")
+FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face poses", "Kept original poses")
 
 
 class CapturePanel(lf.ui.Panel):
@@ -139,7 +139,8 @@ class CapturePanel(lf.ui.Panel):
         if not args or not self._header["show_actions"]:
             return
         if args[0] == "guide":
-            lf.ui.open_url(guide_url(lf.ui.get_current_language(), self._guide))
+            if self._guide:  # The last draw may have finished the step while the button was still visible.
+                lf.ui.open_url(guide_url(lf.ui.get_current_language(), self._guide))
             return
         # Consume a click on the next draw, after Studio has committed edited fields.
         self._pending = str(args[0])

@@ -117,10 +117,11 @@ def _ready(data, flow, tr, metrics, name, elapsed):
         if title == "Some clips have no exported views":
             data.update(alert=True, ready=False, title=tr("Partial reconstruction"),
                         caption=tr("Views from {count} clips. Check overlap and keyframe settings.").format(count=detail))
-        if title in ("Faces aligned", "Poses refined", "Kept original face poses"):
+        kept = title in ("Kept original face poses", "Kept original poses")
+        if kept or title in ("Faces aligned", "Poses refined"):
             outcomes.append(tr(title))
-            if title == "Kept original face poses" and detail:
-                outcomes.append(tr(detail))
+            if kept and detail:
+                outcomes.extend(tr(part) for part in detail.split(" · "))
         if title == "RoMa extra points":
             outcomes.extend((tr(title), detail))
         if title == "LoopMap points added":

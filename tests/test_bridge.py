@@ -357,6 +357,11 @@ class Inputs(unittest.TestCase):
             tools["external"] = "external"
             self.assertEqual(check("photos", "loopmap", "refine"), ())
             self.assertEqual(check("panorama", "loopmap", "refine", "", "/photos"), ("refine",))
+            # The external script searches PATH, so the installer's COLMAP does not help it.
+            add(installed)
+            del tools["colmap"]
+            self.assertIsNotNone(models.find_colmap())
+            self.assertEqual(check("photos", "loopmap", "refine"), ("colmap",))
 
             # Weights inside the plugin folder come first. An explicit setting replaces both.
             local = self.root / "plugin/weights/loopmap/model.safetensors"
@@ -375,6 +380,7 @@ class Inputs(unittest.TestCase):
         with (patch.object(Path, "home", return_value=self.root),
               patch.dict(os.environ, clear=True),
               patch.object(models.shutil, "which", side_effect=tools.get),
+              patch.object(models, "colmap_version", return_value=(4, 1, 1)),
               patch.object(models, "runtime", return_value=("python", "checkpoint")),
               patch.object(models, "prepare_inputs", return_value=["1", "2", "3"])):
             for route in ("installed", "override", "fallback"):
@@ -393,6 +399,9 @@ class Inputs(unittest.TestCase):
                         if log.name == "pairs.log":
                             (log.parent / "pairs.json").write_text(
                                 json.dumps(dict(frames=3, selected=3, tolerance=.01)))
+                        if log.name.startswith("triangulate_"):
+                            output = Path(command[command.index("--output_path") + 1])
+                            (output / "points3D.bin").write_bytes(struct.pack("<Q", 500))
                         if log.name == "verify.log":
                             log.write_text("Registered images: 3\n")
 
@@ -408,6 +417,79 @@ class Inputs(unittest.TestCase):
                         command = commands["enhancement.log"]
                         self.assertEqual(command[3:6], ["refine", str(job), str(expected)])
                         self.assertFalse(Path(command[6]).exists())
+
+    def refine_job(self, name, *, images=3, native=True, cancel=None, refine=None, run=None):
+        """Export with refinement. Returns the chosen dataset and the status messages."""
+        job = self.root / name
+        job.mkdir()
+        helper = self.root / "helper.py"
+        events = []
+
+        def predict(command, log, *args, **kwargs):
+            if log.name == "model.log":
+                model(job / "dataset")
+            elif run:
+                run(log)
+
+        with (patch.object(models, "runtime", return_value=("python", "checkpoint")),
+              patch.object(models, "prepare_inputs", return_value=["1"] * images),
+              patch.object(models, "_native_helper", return_value=helper if native else None),
+              patch.object(models, "enhancement_resource", return_value=helper),
+              patch.object(models, "refine", side_effect=refine) as started):
+            result = models.export_dataset("loopmap", self.root, job, "photos", 1, 3, cancel or threading.Event(),
+                                           events.append, predict, checkpoint="", acknowledged=True,
+                                           avoid_seams=False, start=0, enhancement="refine")
+        return result.relative_to(job).as_posix(), events, started
+
+    def test_failed_refinement_keeps_the_original_reconstruction_and_says_why(self):
+        for i, (error, reason) in enumerate((
+                (RuntimeError("colmap failed. See /private/path/refined/work/matching.log"), "Refinement failed · matching.log"),
+                (models.InsufficientSupport(), "Too few reliable matches"),
+                (ValueError("Refinement did not retain the full capture."),
+                 "Refinement failed · Refinement did not retain the full capture."),
+                (OSError(28, "No space left on device"), "Refinement failed · [Errno 28] No space left on device"))):
+            with self.subTest(reason=reason):
+                result, events, _ = self.refine_job(f"native{i}", refine=error)
+                self.assertEqual((result, events[-1]), ("dataset", f"Kept original poses · {reason}"))
+
+        def fail(log):
+            raise RuntimeError(f"python failed. See {log}")
+
+        result, events, _ = self.refine_job("external", native=False, run=fail)
+        self.assertEqual((result, events[-1]), ("dataset", "Kept original poses · Refinement failed · enhancement.log"))
+        result, events, _ = self.refine_job("success")
+        self.assertEqual(result, "refined/dataset")
+        self.assertFalse(any("Kept original" in event for event in events))
+
+    def test_two_photos_are_reconstructed_without_refinement(self):
+        result, events, refine = self.refine_job("two", images=2)
+        self.assertEqual((result, events[-1]), ("dataset", "Kept original poses · Needs at least three views"))
+        refine.assert_not_called()
+
+    def test_cancelling_a_refinement_is_not_a_failed_refinement(self):
+        for i, error in enumerate((InterruptedError("Cancelled"), RuntimeError("colmap failed. See /x/ba_0.log"))):
+            cancel = threading.Event()
+
+            def stop(*args, **kwargs):
+                cancel.set()
+                raise error
+
+            with self.subTest(error=error), self.assertRaises(InterruptedError):
+                self.refine_job(f"cancel{i}", cancel=cancel, refine=stop)
+
+    def test_an_unusable_colmap_is_reported_before_the_model_runs(self):
+        helper = self.root / "helper.py"
+        helper.touch()
+        for version, message in (((3, 9, 1), "needs COLMAP 4"), ((), "did not start"), ((4, 0), None)):
+            with (self.subTest(version=version), patch.object(models, "_native_helper", return_value=helper),
+                  patch.object(models, "find_colmap", return_value="colmap"),
+                  patch.object(models, "colmap_version", return_value=version)):
+                for check in (models.panorama_helper, lambda: models.enhancement_resource("refine", "photos")):
+                    if message:
+                        with self.assertRaisesRegex(ValueError, message):
+                            check()
+                    else:
+                        self.assertEqual(check(), helper)
 
     def test_default_workspace_rejects_redirect(self):
         source = self.root / "clip.mp4"
@@ -600,6 +682,26 @@ class JobFiles(unittest.TestCase):
                 self.assertEqual(found == kept, outcome == "done")
                 self.assertLessEqual(kept, found)
                 self.assertFalse((job / job_files.ACTIVE).exists())
+
+    def test_original_poses_are_never_reported_as_refined(self):
+        source = self.root / "capture"
+        source.mkdir()
+
+        def export(*args, **kwargs):
+            args[7]("Kept original poses · Too few reliable matches")
+            self.refined(args[2])
+            return model(args[2] / "dataset")
+
+        with (patch.object(bridge, "inspect", return_value={"route": "photos"}),
+              patch.object(jobs, "export_dataset", side_effect=export)):
+            events = []
+            dataset, job = jobs.reconstruct("photos", str(source), str(self.root / "kept"), "loopmap", 2, 3,
+                                            threading.Event(), events.append, enhancement="refine", acknowledged=True)
+        self.assertEqual(dataset, job / "dataset")
+        self.assertIn("Kept original poses · Too few reliable matches", events)
+        self.assertNotIn("Poses refined", events)
+        # The unfinished refinement stays available for diagnosis.
+        self.assertTrue((job / "refined/work/database.db").is_file())
 
     def test_panorama_files_outlive_the_worker_and_rejected_corrections(self):
         native = importlib.import_module(package.__name__ + ".worker.native_refine")

@@ -53,7 +53,7 @@ def colmap_version(command):
 
 
 class InsufficientSupport(Exception):
-    """Optional virtual camera refinement did not constrain enough poses."""
+    """The images do not constrain enough poses. The original poses stay usable."""
 
 
 class FeatureProgress:
@@ -189,7 +189,7 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
         except RuntimeError as error:
             # COLMAP and the helper explicitly reject underconstrained solutions.
             # Installation, I/O and execution failures must still reach the user.
-            if panorama and name in ("align", "restore"):
+            if name in ("align", "restore"):
                 text = log.read_text(encoding="utf-8", errors="replace")
                 if ((name == "align" and "=> Alignment failed" in text)
                         or (name == "restore" and "restore-prior-poses: only " in text)):
@@ -250,11 +250,10 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
               "--Mapper.num_threads", 16, "--Mapper.ba_global_max_refinements", 2,
               "--Mapper.max_extra_param", "1e9", gpu_flag="--Mapper.ba_use_gpu",
               label=f"Triangulating points · {progress}")
-        if panorama:
-            # A face needs at least 20 distinct observations to qualify.
-            with (tri / "points3D.bin").open("rb") as stream:
-                if struct.unpack("<Q", stream.read(8))[0] < 20:
-                    raise InsufficientSupport
+        # A view needs at least 20 distinct observations to qualify.
+        with (tri / "points3D.bin").open("rb") as stream:
+            if struct.unpack("<Q", stream.read(8))[0] < 20:
+                raise InsufficientSupport
         stage(f"ba_{i}", colmap, "bundle_adjuster", "--input_path", tri, "--output_path", bundle,
               "--BundleAdjustmentCeres.max_num_iterations", 15,
               gpu_flag="--BundleAdjustmentCeres.use_gpu", label=f"Refining poses · {progress}")

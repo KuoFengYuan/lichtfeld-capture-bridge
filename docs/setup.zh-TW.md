@@ -72,6 +72,8 @@ py -3.12 "$HOME\.lichtfeld\plugins\lichtfeld_capture_bridge\install.py"
 
 一般照片與影片使用 OPENCV 相機時，請依提示在 Capture Bridge 按 **啟用畸變校正**，確認更新後的排程，再按 **開始訓練**。其他校正方式請在 Studio 的訓練面板設定。外掛會保留已選用的 Undistort 或 GUT。全景保留 PINHOLE 投影。配對和計時紀錄存於 `refined/work/`。
 
+出現**沿用原始姿態**，表示精修沒有完成，或素材少於三張影像。面板會顯示原因，仍可用 `dataset/` 裡的原始重建訓練。**可靠的匹配點不足**通常是重疊太少。**精修失敗**會列出要查看的紀錄檔，位置在 `refined/work/`，或是 `enhancement.log`。
+
 <details>
 <summary>姿態精修時，COLMAP 做了什麼？</summary>
 
@@ -229,11 +231,12 @@ Studio SLAM 的工作目錄包含 `studio.log`、`slam.json` 及 `dataset/`。�
 
 360° 精修、RoMa 及外部腳本需要 [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1)。模型環境若未安裝，請執行 `python -m pip install pycolmap==4.1.1`。
 
-- **一般照片與影片的外部精修**可用 `CAPTURE_BRIDGE_REFINE` 指定執行檔，優先於內建流程。未安裝輔助程式時會搜尋 PATH 上的 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup)，需要 Bash 5+ 和支援 CUDA 的 COLMAP 4.x。
+- **一般照片與影片的外部精修**可用 `CAPTURE_BRIDGE_REFINE` 指定執行檔，優先於內建流程。未安裝輔助程式時會搜尋 PATH 上的 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup)，需要 Bash 5+，以及 `PATH` 上支援 CUDA 的 COLMAP 4.x。它不會使用安裝程式裝的版本或 `CAPTURE_BRIDGE_COLMAP`。
 
 - **RoMa v2 補點**固定姿態，僅新增通過幾何檢查的點。面板分別顯示特徵檢查和配對已完成的影像對數。配對數記錄在 `roma.json`，安裝步驟見下方。有新增點會載入 `supplemented/`，否則沿用原資料。失敗時請查閱 `enhancement.log`，仍可匯入原本的 `dataset/`。
 
 ```bash
+source ~/.local/share/lichtfeld-capture-bridge/venv/bin/activate
 python -m pip install torchvision==0.24.1 rich tqdm
 python -m pip install --no-deps git+https://github.com/Parskatt/RoMaV2.git@6017158bfc3072fd4c5e16a0f67c34a7918375a4
 weights="$HOME/.local/share/lichtfeld-capture-bridge/weights/roma"

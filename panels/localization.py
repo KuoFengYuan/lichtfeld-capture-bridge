@@ -113,6 +113,9 @@ _ZH_TW = {
     "Faces aligned": "已校正六面",
     "Poses refined": "已精修姿態",
     "Kept original face poses": "沿用原始姿態",
+    "Kept original poses": "沿用原始姿態",
+    "Refinement failed": "精修失敗",
+    "Needs at least three views": "至少需要三張影像",
     "Export at least six panoramas": "請至少匯出六個全景時間點",
     "Too little camera movement": "相機位移不足",
     "Fewer than 1,000 initial points": "初始點雲少於 1,000 個",
@@ -149,6 +152,10 @@ _ZH_TW = {
     "Loading RoMa v2": "正在載入 RoMa v2",
     "RoMa matching": "RoMa 配對中",
     "RoMa extra points": "RoMa 新增點數",
+    "COLMAP did not start. Run install.py again or set Enhancement to Off.":
+        "COLMAP 無法啟動。請重新執行 install.py，或將重建強化設為關閉。",
+    "Pose refinement needs COLMAP 4 or later. Run install.py again or set Enhancement to Off.":
+        "姿態精修需要 COLMAP 4 以上版本。請重新執行 install.py，或將重建強化設為關閉。",
     "Set up prior-pose-refine and COLMAP first.": "請先設定 prior-pose-refine 和 COLMAP。",
     "Set up RoMa v2 and its local weights first.": "請先設定 RoMa v2 並備妥本機權重。",
     "Checkpoint": "本機權重檔",

@@ -4,12 +4,13 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
 from . import bridge
 from .worker.checkpoints import MODELS, verify
-from .worker.native_refine import find_colmap
+from .worker.native_refine import COLMAP_NEEDED, InsufficientSupport, colmap_version, find_colmap, refine
 
 ENGINES = {"loopmap": "loopmap", "omega": "vggt-omega"}
 VIEWS = {"perspective": 1, "cube": 6, "lens": 8}
@@ -79,10 +80,20 @@ def _native_helper():
     return shared("prior-pose-refine/prior_pose_refine.py")
 
 
+def _check_colmap(command):
+    """Start COLMAP before the model runs. The panel only looks for the file."""
+    version = colmap_version(command)
+    if not version:
+        raise ValueError("COLMAP did not start. Run install.py again or set Enhancement to Off.")
+    if version < COLMAP_NEEDED:
+        raise ValueError("Pose refinement needs COLMAP 4 or later. Run install.py again or set Enhancement to Off.")
+
+
 def panorama_helper():
-    helper = _native_helper()
-    if not helper or not helper.is_file() or not find_colmap():
+    helper, colmap = _native_helper(), find_colmap()
+    if not helper or not helper.is_file() or not colmap:
         raise ValueError("360° pose refinement needs the native prior-pose-refine helper and COLMAP.")
+    _check_colmap(colmap)
     return helper
 
 
@@ -90,12 +101,15 @@ def enhancement_resource(method, mode):
     if method == "none":
         return None
     if method == "refine" and mode in ("photos", "video"):
-        helper = _native_helper()
-        if helper and helper.is_file() and find_colmap():
+        helper, colmap = _native_helper(), find_colmap()
+        if helper and helper.is_file() and colmap:
+            _check_colmap(colmap)
             return helper
         tool = shutil.which(os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
-        if not tool or not shutil.which("colmap"):  # The external script searches PATH itself.
+        colmap = shutil.which("colmap")  # The external script searches PATH itself.
+        if not tool or not colmap:
             raise ValueError("Set up prior-pose-refine and COLMAP first.")
+        _check_colmap(colmap)
         return Path(tool).resolve()
     if method == "roma":
         path = weights_file("roma", "romav2.pt")
@@ -133,13 +147,14 @@ def missing_setup(mode, engine, enhancement="none", checkpoint="", source=""):
     if model in ENGINES and not checkpoint_file(model, checkpoint).is_file():
         missing.append(model)
     if enhancement == "refine" or enhancement.startswith("prior"):
-        if not find_colmap():
-            missing.append("colmap")
         helper = _native_helper()
-        # Only regular photos and video can fall back to the external script.
-        script = mode in ("photos", "video") and shutil.which(
+        native = helper is not None and helper.is_file()
+        # Only regular photos and video can fall back to the external script. It searches PATH for COLMAP.
+        script = not native and mode in ("photos", "video") and shutil.which(
             os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
-        if not (helper and helper.is_file()) and not script:
+        if not (shutil.which("colmap") if script else find_colmap()):
+            missing.append("colmap")
+        if not native and not script:
             missing.append("refine")
     if enhancement == "roma" and not weights_file("roma", "romav2.pt").is_file():
         missing.append("roma")
@@ -147,6 +162,30 @@ def missing_setup(mode, engine, enhancement="none", checkpoint="", source=""):
                for name in _media_tools(mode, engine, source)):
         missing.append("ffmpeg")
     return tuple(missing)
+
+
+def _refined(job, python, resource, native, cancel, status, run_command):
+    """Return the refined dataset. If refinement cannot finish, say why and keep the model's own poses."""
+    try:
+        if native:
+            refine(job, python, resource, cancel, status, run_command)
+        else:
+            command = [python, "-I", str(Path(__file__).resolve().parent / "worker/enhance.py"),
+                       "refine", str(job), str(resource)]
+            with tempfile.TemporaryDirectory(dir=job) as scratch:
+                run_command([*command, scratch], job / "enhancement.log", cancel, status=status)
+        return job / "refined/dataset"
+    except InterruptedError:  # Cancelling is not a failed refinement.
+        raise
+    except InsufficientSupport:
+        reason = "Too few reliable matches"
+    except (OSError, RuntimeError, ValueError) as error:
+        log = re.search(r"failed\. See (.+)$", str(error))
+        reason = f"Refinement failed · {Path(log[1]).name if log else error}"
+    if cancel.is_set():
+        raise InterruptedError("Cancelled")
+    status(f"Kept original poses · {reason}")
+    return job / "dataset"
 
 
 def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_command, *,
@@ -164,8 +203,6 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     if end and (mode not in ("video", "spherical") or limit is not None):
         raise ValueError("Choose a video and a time range.")
     images = prepare_inputs(mode, source, job, fps, limit, cancel, start, end=end, status=status)
-    if enhancement == "refine" and len(images) < 3:
-        raise ValueError("Pose refinement needs three or more single-lens views.")
     views = len(images) * VIEWS[layout]
     edge = image_edge(views)
     request = job / "request.json"
@@ -175,18 +212,13 @@ def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_co
     script = Path(__file__).resolve().parent / "worker/predict.py"
     run_command([python, "-I", str(script), str(request)], job / "model.log", cancel, status=status)
     result = job / "dataset"
-    if use_native:
-        from .worker.native_refine import refine
-        refine(job, python, resource, cancel, status, run_command)
-        result = job / "refined/dataset"
+    if enhancement == "refine":
+        if len(images) >= 3:
+            return _refined(job, python, resource, use_native, cancel, status, run_command)
+        status("Kept original poses · Needs at least three views")
     elif resource is not None:
         command = [python, "-I", str(script.with_name("enhance.py")), enhancement, str(job), str(resource)]
-        if enhancement == "refine":
-            with tempfile.TemporaryDirectory(dir=job) as scratch:
-                run_command([*command, scratch], job / "enhancement.log", cancel, status=status)
-            result = job / "refined/dataset"
-        else:
-            run_command(command, job / "enhancement.log", cancel, status=status)
-            if (job / "supplemented").is_dir():
-                result = job / "supplemented"
+        run_command(command, job / "enhancement.log", cancel, status=status)
+        if (job / "supplemented").is_dir():
+            result = job / "supplemented"
     return result

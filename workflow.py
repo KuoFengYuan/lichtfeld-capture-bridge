@@ -272,7 +272,7 @@ class Workflow:
                 elif title in ("LoopMap batch", "VGGT-Omega batch") and self.batch is not None:
                     self.batch = detail.partition(" · ")[0]
                 elif title in ("Tracked frames", "Exported views", "Some clips have no exported views",
-                               "Faces aligned", "Poses refined", "Kept original face poses",
+                               "Faces aligned", "Poses refined", "Kept original face poses", "Kept original poses",
                                "LoopMap points added", "LoopMap skipped", "RoMa extra points"):
                     self.reconstruction_summary[title] = detail
                 if self.history and self.history[-1][1] == title:

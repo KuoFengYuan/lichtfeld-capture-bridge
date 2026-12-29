@@ -262,12 +262,14 @@ def reconstruct(mode, source, parent, engine, fps, limit, cancel, status, *, pro
 
         if cancel.is_set():
             raise InterruptedError("Cancelled")
+        refined = result != job / "dataset"
         result = validate_dataset(result)
         if worker:
             result = _enhance_panorama(worker, result, job, capture, cancel, status,
                                        setup_seconds=setup_seconds, engine=engine)
-        elif not native and enhancement == "refine":
+        elif not native and enhancement == "refine" and refined:
             # Grouped cameras report their own accepted or rejected corrections above.
+            # Single-lens captures that kept their original poses have already said why.
             status("Poses refined")
             remove_refinement(job)
         return result, job

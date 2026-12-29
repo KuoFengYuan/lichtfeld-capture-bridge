@@ -339,6 +339,10 @@ class PanelTests(unittest.TestCase):
                 if section:
                     view.submit(Mock(), None, ["guide"])
                     self.lf.ui.open_url.assert_called_with(localization.guide_url(language, section))
+                else:  # A click can still arrive after the button disappeared.
+                    self.lf.ui.open_url.reset_mock()
+                    view.submit(Mock(), None, ["guide"])
+                    self.lf.ui.open_url.assert_not_called()
                 return view._header["reason"]
 
             with self.subTest(language=language):
@@ -849,6 +853,8 @@ class PanelTests(unittest.TestCase):
     def test_ready_caption_preserves_the_actual_enhancement_result(self):
         view = self.plugin.CapturePanel()
         for event, localized in (("Poses refined", "已精修姿態"),
+                                 ("Kept original poses · Refinement failed · matching.log", "沿用原始姿態 · 精修失敗 · matching.log"),
+                                 ("Kept original poses · Needs at least three views", "沿用原始姿態 · 至少需要三張影像"),
                                  ("RoMa extra points · 5,151", "RoMa 新增點數 · 5,151"),
                                  ("RoMa extra points · 0", "RoMa 新增點數 · 0")):
             flow = self.plugin.Workflow()
@@ -951,6 +957,8 @@ class PanelTests(unittest.TestCase):
         stages = [view.model_step(title) for title in events]
         self.assertEqual(stages, sorted(stages))
         self.assertEqual(stages[-1], (14, 14))
+        for outcome in ("Kept original face poses", "Kept original poses"):
+            self.assertEqual(view.model_step(outcome), stages[-1])
         view.enhancement = "roma"
         self.assertEqual(view.model_step("Checking feature support"), (9, 11))
         self.assertEqual(view.model_step("RoMa matching"), (10, 11))

@@ -72,6 +72,8 @@ Leave `CAPTURE_BRIDGE_REFINE` unset. The panel starts with **Enhancement → Pos
 
 Regular photos and video may use OPENCV cameras. If prompted, click **Enable Undistort** in Capture Bridge, review the updated schedule and click **Start training**. To use another supported correction, open Studio’s Training panel. The bridge respects an existing Undistort or GUT selection. Panoramas keep their PINHOLE projection. See `refined/work/` for pair counts and timings.
 
+**Kept original poses** means that refinement could not finish, or that the source has fewer than three views. The panel shows the reason, and you can train with the original reconstruction in `dataset/`. **Too few reliable matches** usually means too little overlap. **Refinement failed** names the log to check, either in `refined/work/` or `enhancement.log`.
+
 <details>
 <summary>What runs during pose refinement?</summary>
 
@@ -229,11 +231,12 @@ Pose refinement is the default. Choose **Off** for a quick preview. For regular 
 
 360° refinement, RoMa and the external script need [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1). If your model environment lacks it, run `python -m pip install pycolmap==4.1.1`.
 
-- **External refinement for regular photos and video** · Set `CAPTURE_BRIDGE_REFINE` to override the native helper. Without the helper, the bridge looks for [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) on PATH. That script needs Bash 5+ and CUDA-enabled COLMAP 4.x.
+- **External refinement for regular photos and video** · Set `CAPTURE_BRIDGE_REFINE` to override the native helper. Without the helper, the bridge looks for [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c#2-setup) on PATH. That script needs Bash 5+ and CUDA-enabled COLMAP 4.x on `PATH`. It does not use the installer’s copy or `CAPTURE_BRIDGE_COLMAP`.
 
 - **RoMa v2 seeds** adds geometrically checked points without changing poses. The panel counts completed pairs during feature checks and matching. See `roma.json` for support counts and the setup steps below for installation. Studio opens `supplemented/` if points pass, otherwise the original dataset. Inspect `enhancement.log` if processing fails. The original `dataset/` remains usable.
 
 ```bash
+source ~/.local/share/lichtfeld-capture-bridge/venv/bin/activate
 python -m pip install torchvision==0.24.1 rich tqdm
 python -m pip install --no-deps git+https://github.com/Parskatt/RoMaV2.git@6017158bfc3072fd4c5e16a0f67c34a7918375a4
 weights="$HOME/.local/share/lichtfeld-capture-bridge/weights/roma"
