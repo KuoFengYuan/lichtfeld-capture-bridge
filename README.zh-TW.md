@@ -1,6 +1,6 @@
 # Capture Bridge for LichtFeld Studio
 
-[English](README.md) · [最新發行版](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [安裝](docs/setup.zh-TW.md) · [模型轉接器](docs/design.zh-TW.md) · [授權](THIRD_PARTY_NOTICES.zh-TW.md)
+[English](README.md) · [使用步驟](#使用步驟) · [實測結果](#實測結果) · [最新發行版](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [安裝](docs/setup.zh-TW.md) · [模型轉接器](docs/design.zh-TW.md) · [授權](THIRD_PARTY_NOTICES.zh-TW.md)
 
 將照片、影片或 360° 素材轉成 [COLMAP 資料集](https://colmap.github.io/format.html)。在 [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) 檢查相機位置與彩色點雲後，即可啟動 3D 高斯潑濺（3DGS）訓練。
 
@@ -127,62 +127,33 @@
 
 [比較工具功能](README.zh-TW.md#工具功能) · [管理磁碟空間與重用批次](docs/setup.zh-TW.md#選擇範圍)
 
-### 360° 實測
+## 實測結果
 
-**Studio SLAM 全片實測** · MAX2，173.7 秒 · 2K，每秒 10 幀 · RTX 5070。三次測試的資料集準備時間中位數從 88.09 秒降至 **67.42 秒**，中間檔減少 78.5%。[視角數、PSNR 與設備](docs/design.zh-TW.md#studio-slam-實測)
+五個場景都使用同一版外掛、同一台電腦和同一組設定。**PSNR** 比較渲染畫面和沒有參與 3DGS 訓練的照片，數字越高越接近。分數會受場景影響，不能用來比較素材類型的好壞。
 
-**360° 姿態精修** · 同一段 173.7 秒的影片，使用 [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c)。PSNR 取三個訓練種子的平均，限同一列比較。留測影像參與幾何估計，未參與 3DGS 訓練。
+| 場景 | 輸入 | 重建 | 訓練 | 驗證影像 | PSNR |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 座椅區 | 100 張照片 | 1 分 16 秒 | 2 分 38 秒 | 13 | **33.01 dB** |
+| 走廊 | 881 張照片 | 9 分 1 秒 | 2 分 19 秒 | 111 | **28.70 dB** |
+| 採石場空拍 | 48 張照片 | 46 秒 | 2 分 1 秒 | 6 | **26.34 dB** |
+| 辦公室 360° 照片 | 180 張全景 | 4 分 37 秒 | 2 分 12 秒 | 120 | **27.79 dB** |
+| 辦公室 360° 影片 | 173.7 秒影片 | 9 分 20 秒 | 2 分 8 秒 | 174 | **23.93 dB** |
 
-| 引擎 | 留測視角 | 原始 | 精修後 | 額外準備 |
-| --- | ---: | ---: | ---: | ---: |
-| [LoopMap](docs/design.zh-TW.md#loopmap-360-實測) | 174 | 23.385 dB | **24.056 dB** | 152.7 秒 |
-| [Studio SLAM](docs/design.zh-TW.md#360-精修實測) | 138 | 23.390 dB | **23.852 dB** | 40.8 秒 |
+- **電腦** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04
+- **設定** · LoopMap 不使用快取，加上 GPU 姿態精修，再用 MRNF 訓練 15,000 步，最多 140 萬個高斯。重建時間包含精修，訓練時間包含存檔。
+- **計分** · 三個訓練種子的平均，360° 影片為兩個。照片以 1408 × 1024 計分，360° 視角以 1104 × 1104 計分。包含驗證影像在內，所有照片都參與相機姿態估算。
+- **精修的效果** · 開頭動畫的兩個模型，用同一段 360° 影片和同樣 145 個驗證視角各訓練一次。只用 LoopMap 姿態為 25.66 dB，精修後為 26.81 dB。這兩個模型遮住了拍攝者。表格的分數包含拍攝者，因此影片那一列比較低。
+- **360° 預設引擎** · Studio SLAM 加上姿態精修，處理同一段影片需 1 分 48 秒，挑選出 1,530 個視角。它的測試視角不同，分數[另外列出](docs/design.zh-TW.md#360-精修實測)。
 
-[另測 29 個全新時間點](docs/design.zh-TW.md#loopmap-360-實測) · 影像完全未參與重建或訓練。內插相機姿態後，LoopMap 精修前後的 PSNR 為 19.804 → 19.764 dB，LPIPS 為 0.305 → 0.298（越低越好）。
+[測試方法、SSIM、LPIPS 與記憶體用量](docs/design.zh-TW.md#基準測試) · [舊版本的測試](docs/design.zh-TW.md#studio-slam-實測)
 
-## 重建案例
+| [走廊](docs/design.zh-TW.md#走廊) · 881 張照片 | [座椅區](docs/design.zh-TW.md#座椅區) · 100 張照片 |
+| :---: | :---: |
+| ![走廊重建，從相機位置到走進訓練好的 3DGS 場景](docs/media/corridor-881.webp) | ![座椅區的相機軌跡、精修後點雲與訓練好的 3DGS 場景](docs/media/seating-100.webp) |
+| **[採石場](docs/design.zh-TW.md#wietrznia) · 48 張空拍照 · [Tomasz Nycz，MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763)** | **[室內掃描](docs/design.zh-TW.md#室內掃描) · 405 張照片，另一台電腦** |
+| ![採石場的六條航線，從相機位置到訓練好的 3DGS 場景](docs/media/wietrznia.webp) | ![室內掃描的相機軌跡、精修後點雲與訓練好的 3DGS 房間](docs/media/indoor-405.webp) |
 
-![走廊漫遊依序展示 LoopMap、姿態精修與 3DGS，各階段皆有獨立進度條](docs/media/corridor-881.webp)
-
-**走廊漫遊** · 881 張實拍照片 · 32 個重疊批次 · 保留全部 881 個視角
-
-**訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
-
-LoopMap 約 513.5 秒 · 姿態精修（GPU）258.9 秒 · 3DGS 訓練與存檔 152.3 秒 · 合計約 15 分 25 秒
-
-**PSNR** · 3DGS 訓練保留 111 張做驗證。同解析度下，姿態精修後平均為 **29.80 dB**，單用 LoopMap 為 26.45 dB。動畫模型在全部 881 張訓練影像上平均為 29.99 dB。各組皆用全部 881 張照片估算相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#走廊)
-
----
-
-![室內實拍重建，依序展示 LoopMap 相機軌跡、精修後的點雲與 3DGS 室內場景](docs/media/indoor-405.webp)
-
-**室內掃描** · 405 張實拍照片 · 7 個重疊批次 · 保留全部 405 個視角
-
-**訓練設備** · NVIDIA GeForce RTX 5070 Ti 16 GB · Intel Core i7-14700F · 96 GB RAM
-
-LoopMap 166.4 秒 · 3DGS 訓練 137.5 秒 · 不含 CPU 姿態精修時間
-
-**PSNR** · 另一次 3DGS 訓練保留 51 張做驗證，平均 **32.26 dB**。動畫模型使用全部 405 張訓練，在這些影像上平均為 33.36 dB。兩次都沿用全部照片估算的相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#室內掃描)
-
----
-
-![座椅區實拍重建，依序展示 LoopMap 相機軌跡、精修後的點雲與訓練完成的 3DGS 場景](docs/media/seating-100.webp)
-
-**座椅區** · 100 張實拍照片 · 3 個重疊批次 · 保留全部 100 個視角
-
-**訓練設備** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
-
-LoopMap 57.1 秒 · CPU 姿態精修 31.8 秒 · 3DGS 訓練與存檔 165.2 秒
-
-**PSNR** · 另以相同解析度訓練兩組 3DGS，保留 13 張做驗證，精修後平均從 27.70 提升至 **34.07 dB**。動畫模型在全部 100 張訓練影像上平均為 36.70 dB。各組皆用全部 100 張照片估算相機姿態與點雲。[評估方法與耗時](docs/design.zh-TW.md#座椅區)
-
----
-
-![Wietrznia 採石場的六條航線，從 LoopMap 相機位置、點雲到訓練完成的 3DGS 飛覽](docs/media/wietrznia.webp)
-
-**Wietrznia 採石場** · 48 張實拍空照，最遠兩個拍攝點相距約 309 公尺。[Tomasz Nycz，MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [實驗與耗時](docs/design.zh-TW.md#wietrznia)
-
-RTX 5070 · LoopMap 17.8 秒 · 精修 11.5 秒 · 3DGS 訓練 127.8 秒
+這四段動畫用較早的版本錄製，和表格中的模型不同。
 
 > **免責聲明 · 非商業研究與實驗用途**
 >

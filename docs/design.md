@@ -142,6 +142,28 @@ prior-pose-refine metric run/refined --prior-model run/prior --camera-model OPEN
 
 MAX2 inspection requires two 5888 × 1920 full-range 8-bit GoPro H.265 streams with matching packet timestamps. Projection uses actual stream indices and 64 pixels of overlap. Local models use 4096 × 2048 JPEG panoramas directly and record frame indices, PTS and time base in `sample/capture.json`. Studio SLAM streams raw projected frames into one H.264 encode. It converts full range to video levels and downsamples the 4K projection for the 2K preset. Custom providers receive the panorama folder. Check seams manually. For INSV, [host calibration](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/src/slam/recording_calibration.cpp#L364-L418) depends on lens metadata and stream layout.
 
+## Benchmark
+
+The [README table](../README.md#results) comes from this test. Every scene used [Capture Bridge cca4798](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/commit/cca4798) reconstruction code, [Studio 1080732c8](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49), an RTX 5070 12 GB, a Core Ultra 7 265K, 64 GB RAM and Ubuntu 24.04.
+
+| Scene | Views | Batches | Reconstruct | of which refinement | Train | Peak GPU | PSNR | SSIM | LPIPS ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seating area | 100 | 3 | 75.8 s | 20.6 s | 158.0 s | 7,124 MiB | 33.01 dB | 0.960 | 0.081 |
+| Corridor | 881 | 44 | 541.1 s | 198.2 s | 138.9 s | 5,984 MiB | 28.70 dB | 0.892 | 0.196 |
+| Quarry, aerial | 48 | 1 | 45.9 s | 18.4 s | 120.5 s | 9,765 MiB | 26.34 dB | 0.698 | 0.290 |
+| Office, 360° photos | 1,080 | 19 | 276.5 s | 81.8 s | 132.3 s | 8,313 MiB | 27.79 dB | 0.923 | 0.216 |
+| Office, 360° video | 2,088 | 36 | 559.5 s | 171.1 s | 127.9 s | 8,304 MiB | 23.93 dB | 0.886 | 0.277 |
+
+- **Inputs** · 100, 881 and 48 real photos. The 180 panoramas are 4096 × 2048 JPEGs taken from the first 12 s of a private MAX2 recording at 15 fps. The video row is the full 173.7 s recording at 2 fps, or 348 panoramas. Each panorama gives six views.
+- **Reconstruction** · One run per scene, empty cache, LoopMap with pose refinement on the GPU. Times include input checks, weight verification and export. Free GPU memory set the batch size: 96 views, or 64 for the corridor, because another program was using the GPU. The quarry fits in one batch. Peak GPU is the total in use, including 1.2–1.5 GB for the desktop.
+- **Training time** · One run on all views with seed 42, including loading and saving. MRNF, linear schedule, 15,000 steps, 1.4 million Gaussian cap, calibration correction off. Photos train at 1536 × 1152 with undistortion, 360° views at 1104 × 1104.
+- **Scores** · Separate runs with seeds 42–44, or 42 and 43 for the video. We held out one in eight photos, nine panoramas or twelve video timestamps, taken from the middle of each group. Each held-out 360° timestamp includes all six views. Their initial points were removed. PSNR averages the held-out images and seeds. Photos use a 1408 × 1024 center crop to leave out undistortion borders. SSIM and LPIPS come from Studio on valid pixels. The seeds of one scene differ by at most 0.38 dB. The camera operator walks along in every video timestamp and is not masked, which lowers the video score.
+- **Refinement** · The two models of the [opening animation](#readme-animation) used the same video images and split, seed 42 and a mask over the camera operator. LoopMap poses alone scored 25.66 dB / 0.890 / 0.264 (PSNR / SSIM / LPIPS) and refined poses scored 26.81 dB / 0.908 / 0.246, a gain of 1.15 dB.
+- **Edges are harder** · The quarry was flown in six strips of eight photos. With the first photo of each strip held out instead, every test photo sits at a strip end. One run with that split scored 17.8 dB.
+- **Limits** · All images, including the held-out ones, informed camera poses. The scores measure how well views are reproduced, not metric accuracy. The panoramas are 0.07 s apart and the video samples 0.5 s apart, so their scores do not rank photos against video.
+
+The sections below used earlier versions, other image sizes and other splits. Do not compare their numbers with this table.
+
 ## README animation
 
 The opening animation uses the full 173.7 s MAX2 recording. The first part plays a few seconds from near its end. The second shows model depth as colored points in capture order with the refined camera path. The walk uses a new camera path through the trained scene. The comparison shows three held-out views, each model from its own camera pose. We picked them from the views that gained most. Over all 145 scored held-out views, mean PSNR of these two models rose from 25.66 to 26.81 dB.

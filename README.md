@@ -1,6 +1,6 @@
 # Capture Bridge for LichtFeld Studio
 
-[繁體中文](README.zh-TW.md) · [Latest release](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [Setup](docs/setup.md) · [Adapters](docs/design.md) · [Licenses](THIRD_PARTY_NOTICES.md)
+[繁體中文](README.zh-TW.md) · [How to use](#how-to-use) · [Results](#results) · [Latest release](https://github.com/KuoFengYuan/lichtfeld-capture-bridge/releases/latest) · [Setup](docs/setup.md) · [Adapters](docs/design.md) · [Licenses](THIRD_PARTY_NOTICES.md)
 
 Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.github.io/format.html). Inspect cameras and colored points in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio), then start 3D Gaussian Splatting (3DGS) training.
 
@@ -127,62 +127,33 @@ These steps are the same for every source.
 
 [Compare tools](README.md#tool-guide) · [Manage disk space and reuse batches](docs/setup.md#select-a-range)
 
-### 360° benchmarks
+## Results
 
-**Studio SLAM on MAX2** · 173.7 s · 2K at 10 fps · RTX 5070. Median time to a training dataset fell from 88.09 s to **67.42 s** over three runs per path. Intermediate files used 78.5% less space. [View counts, PSNR and hardware](docs/design.md#studio-slam-benchmark)
+All five scenes ran with the same plugin version, computer and settings. **PSNR** compares renders with photos that were kept out of 3DGS training, so higher is better. Scores depend on the scene, so they do not rank the inputs.
 
-**360° pose refinement** · [prior-pose-refine](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c) on the same 173.7 s recording. Mean PSNR over three training seeds. Compare within each row. All views informed reconstruction. Held-out views were excluded from 3DGS training.
+| Scene | Input | Reconstruct | Train | Test images | PSNR |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Seating area | 100 photos | 1 min 16 s | 2 min 38 s | 13 | **33.01 dB** |
+| Corridor | 881 photos | 9 min 1 s | 2 min 19 s | 111 | **28.70 dB** |
+| Quarry, aerial | 48 photos | 46 s | 2 min 1 s | 6 | **26.34 dB** |
+| Office, 360° photos | 180 panoramas | 4 min 37 s | 2 min 12 s | 120 | **27.79 dB** |
+| Office, 360° video | 173.7 s video | 9 min 20 s | 2 min 8 s | 174 | **23.93 dB** |
 
-| Engine | Held out | Original | Refined | Extra prep |
-| --- | ---: | ---: | ---: | ---: |
-| [LoopMap](docs/design.md#loopmap-360-benchmark) | 174 views | 23.385 dB | **24.056 dB** | 152.7 s |
-| [Studio SLAM](docs/design.md#360-refinement-benchmark) | 138 views | 23.390 dB | **23.852 dB** | 40.8 s |
+- **Computer** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM · Ubuntu 24.04
+- **Settings** · LoopMap with an empty cache, GPU pose refinement, then 15,000 MRNF steps with up to 1.4 million Gaussians. Reconstruct includes refinement. Train includes saving.
+- **Scoring** · Mean of three training seeds, or two for the 360° video. Photos are scored at 1408 × 1024 and 360° views at 1104 × 1104. All photos, including the test images, informed the camera poses.
+- **What refinement adds** · The two models in the opening animation scored 25.66 dB with LoopMap poses alone and 26.81 dB after pose refinement, on the same 145 test views with one training run each. A mask hides the camera operator there. The table includes them, so its video score is lower.
+- **Default for 360°** · Studio SLAM with pose refinement prepared the same video in 1 min 48 s, using 1,530 selected views. Its scores use other test views and are listed [separately](docs/design.md#360-refinement-benchmark).
 
-[29 unseen timestamps](docs/design.md#loopmap-360-benchmark) · We excluded these frames from reconstruction and training. With interpolated poses, LoopMap scored 19.804 → 19.764 dB and LPIPS changed from 0.305 to 0.298 (lower is better).
+[Method, SSIM, LPIPS and memory](docs/design.md#benchmark) · [Tests of earlier versions](docs/design.md#studio-slam-benchmark)
 
-## Reconstruction examples
+| [Corridor](docs/design.md#corridor) · 881 photos | [Seating area](docs/design.md#seating-area) · 100 photos |
+| :---: | :---: |
+| ![Corridor reconstruction, from camera poses to a walk through the trained 3DGS scene](docs/media/corridor-881.webp) | ![Seating area with the camera path, refined points and trained 3DGS scene](docs/media/seating-100.webp) |
+| **[Quarry](docs/design.md#wietrznia) · 48 aerial photos · [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763)** | **[Indoor scan](docs/design.md#indoor-scan) · 405 photos, other computer** |
+| ![Six drone passes over a quarry, from camera poses to the trained 3DGS scene](docs/media/wietrznia.webp) | ![Indoor scan with the camera path, refined points and trained 3DGS room](docs/media/indoor-405.webp) |
 
-![LoopMap, Pose refinement and 3DGS with a progress bar for each stage of the corridor walkthrough](docs/media/corridor-881.webp)
-
-**Corridor walkthrough** · 881 photos · 32 overlapping batches · 881 registered views
-
-**Training hardware** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
-
-LoopMap ≈ 513.5 s · Pose refinement (GPU) 258.9 s · 3DGS training and saving 152.3 s · Total ≈ 15 min 25 s
-
-**PSNR** · **29.80 dB** on 111 views held out of 3DGS training, up from 26.45 dB with LoopMap alone at the same resolution. The animation model scored 29.99 dB on its 881 training views. All runs used geometry estimated from all 881 photos. [Evaluation method and timings](docs/design.md#corridor)
-
----
-
-![An indoor scan showing the LoopMap camera path, the refined point cloud, and the trained 3DGS room](docs/media/indoor-405.webp)
-
-**Indoor scan** · 405 photos · 7 overlapping batches · 405 registered views
-
-**Training hardware** · NVIDIA GeForce RTX 5070 Ti 16 GB · Intel Core i7-14700F · 96 GB RAM
-
-LoopMap 166.4 s · 3DGS training 137.5 s · CPU pose refinement excluded
-
-**PSNR** · **32.26 dB** on 51 views held out from a separate 3DGS training run · 33.36 dB on the animation model’s 405 training views. Both runs used cameras and points estimated from all 405 photos. [Evaluation method and timings](docs/design.md#indoor-scan)
-
----
-
-![Seating area with the LoopMap camera path, refined point cloud and a flythrough of the trained 3DGS model](docs/media/seating-100.webp)
-
-**Seating area** · 100 photos · 3 overlapping batches · 100 registered views
-
-**Training hardware** · NVIDIA GeForce RTX 5070 12 GB · Intel Core Ultra 7 265K · 64 GB RAM
-
-LoopMap 57.1 s · CPU pose refinement 31.8 s · 3DGS training and saving 165.2 s
-
-**PSNR** · **34.07 dB** on 13 views held out of 3DGS training, up from 27.70 dB without refinement at the same resolution · 36.70 dB on the animation model’s 100 training views. All runs used geometry estimated from all 100 photos. [Evaluation method and timings](docs/design.md#seating-area)
-
----
-
-![Six drone passes over Wietrznia Quarry, from LoopMap cameras and points to the trained 3DGS flyover](docs/media/wietrznia.webp)
-
-**Wietrznia Quarry** · 48 real aerial photos · ~309 m between the farthest cameras. [Tomasz Nycz, MIT](https://github.com/merkato/odm_wietrznia/tree/f303c72a45dae2074348cfddad59b701d253a763) · [Experiment and timings](docs/design.md#wietrznia)
-
-RTX 5070 · LoopMap 17.8 s · Refinement 11.5 s · 3DGS training 127.8 s
+The four animations were recorded with earlier versions. Their models are not the ones in the table.
 
 > **Disclaimer · Noncommercial research and experiments**
 >
