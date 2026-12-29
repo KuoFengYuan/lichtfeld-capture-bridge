@@ -14,6 +14,7 @@ from .providers import PREFIX, resolve_worker
 from .reconstruction import reconstruct, validate_dataset
 from .slam import SlamOptions
 
+PANEL_ID = "lichtfeld_capture_bridge.panel"
 TRAINING_STATES = ("starting", "training", "paused", "finishing")
 
 
@@ -338,6 +339,8 @@ class Workflow:
         if self.state == "ready" and self._import_started is not None:
             self.import_seconds = time.monotonic() - self._import_started
             self._import_started = None
+            # Studio switches to its Training tab after every import. Come back to show the next step.
+            host.ui.set_main_panel_active_tab(PANEL_ID)
         elif self.state == "prepared":
             self._import_started = self.import_seconds = None
         self.lens_action = required_lens_action(host) if self.state == "ready" else ""

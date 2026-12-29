@@ -881,12 +881,14 @@ class Training(unittest.TestCase):
         self.flow.tick(self.host)
         self.assertEqual(self.flow.state, "listing")
         self.assertIsNone(self.flow.import_seconds)
+        self.host.ui.set_main_panel_active_tab.assert_not_called()
         now.return_value = 14.5
         self.host.ui.set_panel_enabled.assert_called_once_with("lfs.asset_manager", True)
         self.flow.tick(self.host)
         panel.native_file_drop.assert_called_with(str(project))
         self.assertEqual(self.flow.import_seconds, 4.5)
         self.assertEqual(self.flow.state, "ready")
+        self.host.ui.set_main_panel_active_tab.assert_called_once_with(workflow.PANEL_ID)
         self.host.start_training.assert_not_called()
         self.host.load_file.assert_called_once()
         self.host.get_scene_generation.return_value += 1
