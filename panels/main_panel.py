@@ -45,13 +45,13 @@ ENHANCEMENT_STEPS = {
 }
 # Component, its name in the panel and its section in docs/setup.md.
 SETUP = {
-    "python": ("model environment", "local-models"),
-    "loopmap": ("LoopMap weights", "local-checkpoints"),
-    "omega": ("VGGT-Omega weights", "local-checkpoints"),
-    "colmap": ("COLMAP", "install-colmap"),
-    "refine": ("prior-pose-refine", "pose-refinement"),
+    "python": ("model environment", "install"),
+    "loopmap": ("LoopMap weights", "install"),
+    "omega": ("VGGT-Omega weights", "install"),
+    "colmap": ("COLMAP", "install"),
+    "refine": ("prior-pose-refine", "install"),
     "roma": ("RoMa v2", "enhancements"),
-    "ffmpeg": ("FFmpeg", "media-tools"),
+    "ffmpeg": ("FFmpeg", "install"),
 }
 FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face poses")
 

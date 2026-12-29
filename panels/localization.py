@@ -12,12 +12,8 @@ GUIDES = {
     "360-photos": ("README", "360-照片"),
     "360-video": ("README", "360-影片"),
     "research-models": ("THIRD_PARTY_NOTICES", "研究模型"),
-    "local-models": ("docs/setup", "本機模型"),
-    "local-checkpoints": ("docs/setup", "本機權重"),
-    "install-colmap": ("docs/setup", "安裝-colmap"),
-    "pose-refinement": ("docs/setup", "姿態精修"),
+    "install": ("docs/setup", "安裝"),
     "enhancements": ("docs/setup", "重建強化"),
-    "media-tools": ("docs/setup", "影音工具"),
 }
 
 _ZH_TW = {

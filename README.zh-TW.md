@@ -6,7 +6,7 @@
 
 ## 使用步驟
 
-請先[安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)。在 Studio 開啟**空白專案**，切到右側的 **Capture Bridge** 分頁。依照素材類型完成設定，再[重建並訓練](#重建並訓練)。
+請先[安裝 Capture Bridge](docs/setup.zh-TW.md#安裝)：在 Studio 加入外掛、申請 LoopMap 存取權，再執行一行指令。在 Studio 開啟**空白專案**，切到右側的 **Capture Bridge** 分頁。依照素材類型完成設定，再[重建並訓練](#重建並訓練)。
 
 **素材類型** · [照片](#照片) · [影片](#影片) · [360° 照片](#360-照片) · [360° 影片](#360-影片)
 
@@ -71,7 +71,7 @@
     <td width="36%"><a href="docs/media/panel-360-video.zh-TW.png"><img src="docs/media/panel-360-video.zh-TW.png" alt="已選 360° 影片，使用 Studio SLAM 和姿態精修"></a></td>
     <td>
 
-1. **從相機的 App 匯出一段拼接好的影片**，[各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式)。畫面須保持水平，寬高比 2:1，檔案可用 MP4、MOV、MKV 或 AVI。GoPro MAX2 不必匯出，直接選原始 `.360`。
+1. **從相機的 App 匯出一段拼接好的影片**，[各廠牌的 360° 相機都適用](docs/setup.zh-TW.md#360-設備與格式)。畫面須保持水平，寬高比 2:1，檔案可用 MP4、MOV、MKV 或 AVI。有 [FFmpeg 9.1 以上](docs/setup.zh-TW.md#影音工具)時，也可直接選 GoPro MAX2 的原始 `.360`。
 2. **選檔案**。**來源**選 **360° 影片**，再按**瀏覽**。
 3. **引擎保持 Studio SLAM，範圍保持完整影片**。它會追蹤整段影片，不需要模型權重。
 4. **重建強化保持姿態精修**，在追蹤後調整相機位置。

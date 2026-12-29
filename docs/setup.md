@@ -4,30 +4,55 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 
 ## Install
 
-Install the parts your job needs, from left to right.
+You need [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49), an NVIDIA GPU and about 20 GB of free disk space. The installer supports Ubuntu 24.04 and Windows x64. The Windows steps still need a test on a Windows computer.
 
-| Job | [Plugin](#plugin) | [Model environment](#local-models) and [weights](#local-checkpoints) | [FFmpeg](#media-tools) | Pose refinement (on by default) |
-| --- | --- | --- | --- | --- |
-| Photos with LoopMap or VGGT-Omega | ✓ | ✓ | – | [COLMAP](#install-colmap) and [prior-pose-refine](#pose-refinement) |
-| Video or 360° with either model | ✓ | ✓ | ✓ | [COLMAP](#install-colmap) and [prior-pose-refine](#pose-refinement) |
-| Studio SLAM | ✓ | – | ✓ | See [360° refinement](#360-refinement) |
-| Existing COLMAP dataset | ✓ | – | – | – |
+### 1. Add the plugin
 
-**Check your setup** · Open an empty Studio project, choose a source in **Capture Bridge** and an **Engine**. The panel lists every missing part above **Reconstruct**, and **Installation guide** opens its section on this page. Restart Studio after changing `PATH`.
-
-### Plugin
-
-1. Start [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49). It needs an NVIDIA GPU and plugin API v1 with panels and capabilities.
-2. Open **Tools → Plugin Marketplace**. Expand **GitHub URL or shorthand**, paste this address and click **Install**. The Marketplace list itself can offer an older version.
+In Studio, open **Tools → Plugin Marketplace**. Expand **GitHub URL or shorthand**, paste this address and click **Install**. Then expand **Capture Bridge** and tick **Load on Startup**.
 
 ```text
 https://github.com/KuoFengYuan/lichtfeld-capture-bridge
 ```
 
-3. Expand **Capture Bridge** in the Marketplace and tick **Load on Startup**.
-4. Open the **Capture Bridge** tab on the right side of Studio and follow the [usage steps](../README.md#how-to-use).
+### 2. Request LoopMap access
 
-To update, click **Update** in the Marketplace. This replaces the plugin folder, so keep weights in the [shared folder](#local-checkpoints).
+Sign in to Hugging Face, open the [LoopMap page](https://huggingface.co/facebook/loopmap) and request access, then wait for approval. Read the [model terms](../THIRD_PARTY_NOTICES.md#research-models) first.
+
+**Only 360° media with Studio SLAM?** Skip this step and add `--slam-only` to the last command below.
+
+### 3. Run the installer
+
+Close Studio, open a terminal and run the commands for your system.
+
+**Ubuntu**
+
+```bash
+sudo apt install python3.12-venv ffmpeg
+python3.12 ~/.lichtfeld/plugins/lichtfeld_capture_bridge/install.py
+```
+
+**Windows** · Open a new PowerShell window after the first two commands.
+
+```powershell
+winget install Python.Python.3.12
+winget install Gyan.FFmpeg
+py -3.12 "$HOME\.lichtfeld\plugins\lichtfeld_capture_bridge\install.py"
+```
+
+It installs LoopMap, COLMAP and the pose refinement tool, then asks you to sign in to Hugging Face and downloads the 4.58 GB weights. If something is missing, it says what to do. Run the same command again to continue.
+
+**All set?** Start Studio, open an empty project and follow the [usage steps](../README.md#how-to-use). The panel lists anything still missing above **Reconstruct**.
+
+<details>
+<summary>Options, updates and removal</summary>
+
+- **VGGT-Omega** · Request access on [its page](https://huggingface.co/facebook/VGGT-Omega) and add `--model vggt-omega`. Both models can be installed side by side.
+- **Where files go** · Everything is in `~/.local/share/lichtfeld-capture-bridge/`, or the same path under `%USERPROFILE%` on Windows. Your `PATH` and other Python environments stay unchanged. Delete this folder to remove everything the installer added.
+- **COLMAP** · A COLMAP 4 already on `PATH` is reused. Otherwise Ubuntu gets the CUDA build from conda-forge and Windows the official CPU build. To use another copy, set `CAPTURE_BRIDGE_COLMAP` to its executable.
+- **Updates** · Click **Update** in the Marketplace, then run the installer again.
+- **Other systems** · Follow the [manual installation](#manual-installation).
+
+</details>
 
 <details>
 <summary>Install from a ZIP</summary>
@@ -41,148 +66,7 @@ Close Studio. [Download the v0.4.0 plugin ZIP](https://github.com/KuoFengYuan/li
 
 </details>
 
-## Local models
-
-LoopMap and VGGT-Omega run in their own Python environment. You need Python 3.12, Git and CUDA. Skip this section for Studio SLAM alone.
-
-**1. Create and activate the environment.** The plugin finds it at this path.
-
-Linux · On Ubuntu 24.04, run `sudo apt install python3.12-venv git` first.
-
-```bash
-python3.12 -m venv ~/.local/share/lichtfeld-capture-bridge/venv
-source ~/.local/share/lichtfeld-capture-bridge/venv/bin/activate
-```
-
-Windows PowerShell
-
-```powershell
-$venv = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/venv'
-py -3.12 -m venv $venv
-& "$venv\Scripts\Activate.ps1"
-```
-
-**2. Install [PyTorch](https://pytorch.org/get-started/locally/) for CUDA 12.8 and the shared packages** in the same terminal. [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) is only used by 360° refinement and RoMa.
-
-```text
-python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
-python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow einops safetensors 'huggingface_hub>=1.0' pycolmap==4.1.1
-```
-
-**3. Install the model you want.** The first line is LoopMap, the second VGGT-Omega.
-
-```text
-python -m pip install --no-deps git+https://github.com/facebookresearch/loopmap.git@551a64e4ec9ec6f1b6e22516589888ed719cee05
-python -m pip install --no-deps git+https://github.com/facebookresearch/vggt-omega.git@48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6
-```
-
-To use another environment, set `CAPTURE_BRIDGE_PYTHON` to the absolute path of its Python executable before starting Studio.
-
-### Local checkpoints
-
-1. Read the [model terms](../THIRD_PARTY_NOTICES.md#research-models). Request access on the [LoopMap](https://huggingface.co/facebook/loopmap) or [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) page and wait for approval.
-2. In the activated environment, sign in with your [Hugging Face](https://github.com/huggingface/huggingface_hub) account and download the file for your model, about 4.58 GB each.
-
-```text
-hf auth login
-hf download facebook/loopmap model.safetensors --revision 62fda9617533dc0da792a8ac0062b5fb86dfd051 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/loopmap"
-hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e911235d3426b0a3d9a81075111a53 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/vggt-omega"
-```
-
-The plugin finds these files by itself, so leave **Checkpoint** blank. It [verifies the size and SHA-256](../worker/checkpoints.py) at the start of each run. With the v0.4.0 ZIP, choose the file under **Checkpoint**.
-
-For another location, choose the file under **Checkpoint** or set `CAPTURE_BRIDGE_WEIGHTS` to the `weights` folder before starting Studio. Files in the plugin’s own `weights` folder still work and come first.
-
-| Official file | Path below `weights` |
-| --- | --- |
-| [LoopMap](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/model.safetensors) | `loopmap/model.safetensors` |
-| [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/vggt_omega_1b_512.pt) | `vggt-omega/vggt_omega_1b_512.pt` |
-
-### Install COLMAP
-
-**Enhancement → Pose refinement** needs the COLMAP 4.x command-line tools. A CPU build works. Skip this if you set **Enhancement → Off** or import an existing dataset.
-
-**Windows x64**
-
-1. Download `colmap-x64-windows-nocuda.zip` from [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) and extract the entire archive.
-2. In **Environment Variables → User variables → Path → Edit → New**, add the `bin` folder containing `colmap.exe`.
-3. Open a new PowerShell window. Run `where.exe colmap` and `colmap -h`. Verify the path and version, then restart Studio.
-
-**Linux x86-64 ([Conda](https://anaconda.org/conda-forge/colmap))**
-
-```bash
-conda create -n capture-colmap --override-channels -c conda-forge 'colmap=4.1.1=cpu*'
-conda activate capture-colmap
-command -v colmap
-colmap -h
-```
-
-Activate `capture-colmap` before each session and launch Studio from that terminal. If you still see 3.x, check your `PATH` order. [Other installation methods](https://colmap.github.io/install.html)
-
-<details>
-<summary>Use the GPU for COLMAP</summary>
-
-Put a CUDA build first on `PATH` and check that `colmap -h` reports `with CUDA`. The native adapter requests CUDA for SIFT extraction, matching and bundle adjustment (BA). COLMAP may select CPU for BA depending on model size and Ceres support. The panel shows the requested device and any retry.
-
-On recognized GPU failures, the adapter keeps the failed log under `refined/work/*.gpu.log`, retries that stage on CPU and uses CPU for the rest of the job. Set `CAPTURE_BRIDGE_REFINE_DEVICE=cpu` before launching Studio to reproduce CPU runs. The default is `auto`.
-
-</details>
-
-<details>
-<summary>Alternative · Build COLMAP 4.1.1 from GitHub</summary>
-
-Start in an empty folder. Run the block for your OS to build [COLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) without CUDA. LoopMap still needs CUDA. [Build instructions](https://github.com/colmap/colmap/blob/4.1.1/doc/install.rst)
-
-Git downloads the source. vcpkg (Windows) or apt (Ubuntu) installs dependencies. CMake configures the build and Ninja runs the compiler.
-
-**Windows x64** · Install Visual Studio 2022 with Desktop development with C++, Git, CMake and Ninja. Open x64 Developer PowerShell. [Windows build](https://github.com/colmap/colmap/blob/4.1.1/.github/workflows/build-windows.yml)
-
-```powershell
-git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
-git clone https://github.com/microsoft/vcpkg.git
-.\vcpkg\bootstrap-vcpkg.bat
-cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  "-DCMAKE_TOOLCHAIN_FILE=$PWD/vcpkg/scripts/buildsystems/vcpkg.cmake" `
-  -DVCPKG_TARGET_TRIPLET=x64-windows-release -DCUDA_ENABLED=OFF -DONNX_ENABLED=OFF `
-  "-DCMAKE_INSTALL_PREFIX=$PWD/colmap-cli"
-cmake --build build --target install --parallel 4
-Copy-Item .\build\vcpkg_installed\x64-windows-release\bin\*.dll .\colmap-cli\bin\
-$env:Path = "$PWD\colmap-cli\bin;$env:Path"
-where.exe colmap
-colmap -h
-```
-
-**Linux · Ubuntu 24.04 x86-64**
-
-```bash
-sudo apt-get update
-sudo apt-get install git cmake ninja-build build-essential libboost-program-options-dev \
-  libboost-graph-dev libboost-system-dev libeigen3-dev libopenimageio-dev openimageio-tools \
-  libmetis-dev libgoogle-glog-dev libsqlite3-dev libglew-dev libceres-dev libsuitesparse-dev \
-  libunwind-dev libmkl-full-dev
-sudo mkdir -p /usr/include/opencv4
-git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
-cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=Intel10_64lp \
-  -DCUDA_ENABLED=OFF -DGUI_ENABLED=OFF -DONNX_ENABLED=OFF -DCGAL_ENABLED=OFF -DDOWNLOAD_ENABLED=OFF \
-  -DCMAKE_INSTALL_PREFIX="$PWD/colmap-cli"
-cmake --build build --target install --parallel 4
-export PATH="$PWD/colmap-cli/bin:$PATH"
-command -v colmap
-colmap -h
-```
-
-Confirm that the first path points to `colmap-cli/bin` and the version is 4.1.1. Launch Studio from this terminal. For future sessions, add that folder to your user `PATH`.
-
-</details>
-
-### Pose refinement
-
-[Install COLMAP](#install-colmap) first, then download [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c). These commands work in Bash and PowerShell.
-
-```text
-git clone https://github.com/KuoFengYuan/prior-pose-refine.git "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine"
-git -C "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine" checkout --detach b4529a7ef6870d70ff111ccb4b1462b659343f3c
-```
+## Pose refinement
 
 Leave `CAPTURE_BRIDGE_REFINE` unset. The panel starts with **Enhancement → Pose refinement**. Use at least three overlapping photos or video frames from one lens, or follow the [360° instructions](#360-refinement).
 
@@ -260,15 +144,11 @@ Choose **360 photos** or **360 video**, then keep **Enhancement → Pose refinem
 | Option | When to use it | Requirements |
 | --- | --- | --- |
 | **Off** | Check tracking and coverage first | No extra packages |
-| **Face alignment** | Correct fixed offsets across the six faces along the SLAM path | CPU and the Python environment below |
-| **Pose refinement** (default) | Adjust individual views using feature observations and add SfM points | Same environment, [COLMAP](setup.md#install-colmap) and the [prior-pose-refine helper](setup.md#pose-refinement) |
-| **LoopMap points** | Add points verified across timestamps to either refinement | [LoopMap with CUDA](setup.md#local-models), [authorized weights](setup.md#local-checkpoints) and research confirmation |
+| **Face alignment** | Correct fixed offsets across the six faces along the SLAM path | `install.py --slam-only` |
+| **Pose refinement** (default) | Adjust individual views using feature observations and add SfM points | `install.py --slam-only` |
+| **LoopMap points** | Add points verified across timestamps to either refinement | Full [installation](#install) with LoopMap weights, CUDA and research confirmation |
 
-Use the Python 3.12 environment above. Studio SLAM refinement works without PyTorch or Meta weights when **LoopMap points** is off. Leave `CAPTURE_BRIDGE_REFINE` unset for all 360° refinement.
-
-```text
-python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow pycolmap==4.1.1
-```
+Studio SLAM refinement works without PyTorch or Meta weights when **LoopMap points** is off. Leave `CAPTURE_BRIDGE_REFINE` unset for all 360° refinement.
 
 For Studio SLAM, export at least six panoramas. **Pose refinement** needs [1,000 prior points](https://github.com/KuoFengYuan/prior-pose-refine/blob/b4529a7ef6870d70ff111ccb4b1462b659343f3c/prior_pose_refine.py#L230-L250) for pair selection. A sparse SLAM map can still use **LoopMap points**.
 
@@ -294,7 +174,7 @@ The plugin reads the stitched picture, not the camera model. If the camera or it
 
 | Camera | Photos | Video |
 | --- | --- | --- |
-| GoPro MAX2 | 2:1 JPG. Set 360 Photo Format to JPG, not 36P. | Original `.360`, or a spherical MP4 from [GoPro Player](https://gopro.com/en/us/info/gopro-player) |
+| GoPro MAX2 | 2:1 JPG. Set 360 Photo Format to JPG, not 36P. | Original `.360` with [FFmpeg 9.1 or later](#media-tools), or a spherical MP4 from [GoPro Player](https://gopro.com/en/us/info/gopro-player) |
 | GoPro MAX | Same as MAX2 | Spherical MP4 from GoPro Player |
 | Insta360 X series | JPG [stitched in the camera](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/file-info/xmp), or `.insp` exported as JPG from Insta360 Studio | [2:1 (360° Panorama) export](https://onlinemanual.insta360.com/studio/en-us/operation-guide/file-management/instructions-for-vr-panoramic-video-editing-and-export) from Insta360 Studio. X5 and X6 `.insv` is experimental. |
 | DJI Osmo 360 | [2:1 JPEG](https://www.dji.com/360/specs) | The camera records `.osv`. Export a 2:1 MP4 from DJI Studio or DJI Mimo. |
@@ -373,11 +253,158 @@ Video and panoramas need `ffprobe` and `ffmpeg` on `PATH`. Photos do not.
 - Ubuntu · `sudo apt install ffmpeg`
 - Windows · `winget install Gyan.FFmpeg`, then open a new terminal and restart Studio
 
-Studio SLAM needs `--slam`, `--slam-no-dense`, `--slam-equirectangular` and `--slam-frame-select`. Disabling sky filtering requires `--slam-no-sky-mask`. Use the [tested build](#plugin) for all controls.
+Studio SLAM needs `--slam`, `--slam-no-dense`, `--slam-equirectangular` and `--slam-frame-select`. Disabling sky filtering requires `--slam-no-sky-mask`. Use the [tested build](https://github.com/MrNeRF/LichtFeld-Studio/commit/1080732c83ed9340e41ace52ed75515011e94c49) for all controls.
 
 `ffprobe` inspects video and panoramas. FFmpeg samples video for the local models. Trimming, resizing, MAX2 and panorama sequences need `ffmpeg` with image sequence, raw video, scaling and libx264 support. Override paths with `CAPTURE_BRIDGE_FFPROBE`, `CAPTURE_BRIDGE_FFMPEG` or `CAPTURE_BRIDGE_STUDIO`. Linux detects the running Studio executable.
 
-MAX2 also requires Vulkan. Check that `ffmpeg -hide_banner -h filter=v360_vulkan` lists `gopromax` and `overlap`. You can place a projection build with scaling and raw video output at `~/.local/share/lichtfeld-capture-bridge/ffmpeg` and keep the encoder on PATH. An explicit FFmpeg override must support both stages. If a vendor format fails, export a full stitched 2:1 MP4 from GoPro Player or Insta360 Studio.
+Original MAX2 `.360` files need FFmpeg 9.1 or later with Vulkan. Ubuntu 24.04 packages an older version, so export a 2:1 MP4 from GoPro Player there or use a newer build. To check yours, `ffmpeg -hide_banner -h filter=v360_vulkan` must list `gopromax` and `overlap`. You can place a projection build with scaling and raw video output at `~/.local/share/lichtfeld-capture-bridge/ffmpeg` and keep the encoder on PATH. An explicit FFmpeg override must support both stages. If a vendor format fails, export a full stitched 2:1 MP4 from GoPro Player or Insta360 Studio.
+
+## Manual installation
+
+Use this section only to manage each part yourself, or if the installer does not support your system.
+
+### Local models
+
+LoopMap and VGGT-Omega run in their own Python environment. You need Python 3.12, Git and CUDA. Skip this section for Studio SLAM alone.
+
+**1. Create and activate the environment.** The plugin finds it at this path.
+
+Linux · On Ubuntu 24.04, run `sudo apt install python3.12-venv git` first.
+
+```bash
+python3.12 -m venv ~/.local/share/lichtfeld-capture-bridge/venv
+source ~/.local/share/lichtfeld-capture-bridge/venv/bin/activate
+```
+
+Windows PowerShell
+
+```powershell
+$venv = Join-Path $HOME '.local/share/lichtfeld-capture-bridge/venv'
+py -3.12 -m venv $venv
+& "$venv\Scripts\Activate.ps1"
+```
+
+**2. Install [PyTorch](https://pytorch.org/get-started/locally/) for CUDA 12.8 and the shared packages** in the same terminal. [PyCOLMAP](https://github.com/colmap/colmap/tree/4.1.1) is only used by 360° refinement and RoMa.
+
+```text
+python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install 'numpy<2' 'scipy<1.16' 'opencv-python-headless<4.12' pillow einops safetensors 'huggingface_hub>=1.0' pycolmap==4.1.1
+```
+
+**3. Install the model you want.** The first line is LoopMap, the second VGGT-Omega.
+
+```text
+python -m pip install --no-deps git+https://github.com/facebookresearch/loopmap.git@551a64e4ec9ec6f1b6e22516589888ed719cee05
+python -m pip install --no-deps git+https://github.com/facebookresearch/vggt-omega.git@48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6
+```
+
+To use another environment, set `CAPTURE_BRIDGE_PYTHON` to the absolute path of its Python executable before starting Studio.
+
+### Local checkpoints
+
+1. Read the [model terms](../THIRD_PARTY_NOTICES.md#research-models). Request access on the [LoopMap](https://huggingface.co/facebook/loopmap) or [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) page and wait for approval.
+2. In the activated environment, sign in with your [Hugging Face](https://github.com/huggingface/huggingface_hub) account and download the file for your model, about 4.58 GB each.
+
+```text
+hf auth login
+hf download facebook/loopmap model.safetensors --revision 62fda9617533dc0da792a8ac0062b5fb86dfd051 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/loopmap"
+hf download facebook/VGGT-Omega vggt_omega_1b_512.pt --revision 1041e80fc0e911235d3426b0a3d9a81075111a53 --local-dir "$HOME/.local/share/lichtfeld-capture-bridge/weights/vggt-omega"
+```
+
+The plugin finds these files by itself, so leave **Checkpoint** blank. It [verifies the size and SHA-256](../worker/checkpoints.py) at the start of each run. With the v0.4.0 ZIP, choose the file under **Checkpoint**.
+
+For another location, choose the file under **Checkpoint** or set `CAPTURE_BRIDGE_WEIGHTS` to the `weights` folder before starting Studio. Files in the plugin’s own `weights` folder still work and come first.
+
+| Official file | Path below `weights` |
+| --- | --- |
+| [LoopMap](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/model.safetensors) | `loopmap/model.safetensors` |
+| [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega/blob/1041e80fc0e911235d3426b0a3d9a81075111a53/vggt_omega_1b_512.pt) | `vggt-omega/vggt_omega_1b_512.pt` |
+
+### Install COLMAP
+
+**Enhancement → Pose refinement** needs the COLMAP 4.x command-line tools. A CPU build works. Skip this if you set **Enhancement → Off** or import an existing dataset.
+
+**Windows x64**
+
+1. Download `colmap-x64-windows-nocuda.zip` from [COLMAP 4.1.1](https://github.com/colmap/colmap/releases/tag/4.1.1) and extract the entire archive.
+2. In **Environment Variables → User variables → Path → Edit → New**, add the `bin` folder containing `colmap.exe`.
+3. Open a new PowerShell window. Run `where.exe colmap` and `colmap -h`. Verify the path and version, then restart Studio.
+
+**Linux x86-64 ([Conda](https://anaconda.org/conda-forge/colmap))**
+
+```bash
+conda create -n capture-colmap --override-channels -c conda-forge 'colmap=4.1.1=cpu*' 'openimageio=3.1'
+conda activate capture-colmap
+command -v colmap
+colmap -h
+```
+
+Activate `capture-colmap` before each session and launch Studio from that terminal. If you still see 3.x, check your `PATH` order. [Other installation methods](https://colmap.github.io/install.html)
+
+<details>
+<summary>Use the GPU for COLMAP</summary>
+
+Put a CUDA build first on `PATH` and check that `colmap -h` reports `with CUDA`. The native adapter requests CUDA for SIFT extraction, matching and bundle adjustment (BA). COLMAP may select CPU for BA depending on model size and Ceres support. The panel shows the requested device and any retry.
+
+On recognized GPU failures, the adapter keeps the failed log under `refined/work/*.gpu.log`, retries that stage on CPU and uses CPU for the rest of the job. Set `CAPTURE_BRIDGE_REFINE_DEVICE=cpu` before launching Studio to reproduce CPU runs. The default is `auto`.
+
+</details>
+
+<details>
+<summary>Alternative · Build COLMAP 4.1.1 from GitHub</summary>
+
+Start in an empty folder. Run the block for your OS to build [COLMAP 4.1.1](https://github.com/colmap/colmap/tree/4.1.1) without CUDA. LoopMap still needs CUDA. [Build instructions](https://github.com/colmap/colmap/blob/4.1.1/doc/install.rst)
+
+Git downloads the source. vcpkg (Windows) or apt (Ubuntu) installs dependencies. CMake configures the build and Ninja runs the compiler.
+
+**Windows x64** · Install Visual Studio 2022 with Desktop development with C++, Git, CMake and Ninja. Open x64 Developer PowerShell. [Windows build](https://github.com/colmap/colmap/blob/4.1.1/.github/workflows/build-windows.yml)
+
+```powershell
+git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
+git clone https://github.com/microsoft/vcpkg.git
+.\vcpkg\bootstrap-vcpkg.bat
+cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DCMAKE_TOOLCHAIN_FILE=$PWD/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-release -DCUDA_ENABLED=OFF -DONNX_ENABLED=OFF `
+  "-DCMAKE_INSTALL_PREFIX=$PWD/colmap-cli"
+cmake --build build --target install --parallel 4
+Copy-Item .\build\vcpkg_installed\x64-windows-release\bin\*.dll .\colmap-cli\bin\
+$env:Path = "$PWD\colmap-cli\bin;$env:Path"
+where.exe colmap
+colmap -h
+```
+
+**Linux · Ubuntu 24.04 x86-64**
+
+```bash
+sudo apt-get update
+sudo apt-get install git cmake ninja-build build-essential libboost-program-options-dev \
+  libboost-graph-dev libboost-system-dev libeigen3-dev libopenimageio-dev openimageio-tools \
+  libmetis-dev libgoogle-glog-dev libsqlite3-dev libglew-dev libceres-dev libsuitesparse-dev \
+  libunwind-dev libmkl-full-dev
+sudo mkdir -p /usr/include/opencv4
+git clone --depth 1 --branch 4.1.1 https://github.com/colmap/colmap.git colmap-src
+cmake -S colmap-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=Intel10_64lp \
+  -DCUDA_ENABLED=OFF -DGUI_ENABLED=OFF -DONNX_ENABLED=OFF -DCGAL_ENABLED=OFF -DDOWNLOAD_ENABLED=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/colmap-cli"
+cmake --build build --target install --parallel 4
+export PATH="$PWD/colmap-cli/bin:$PATH"
+command -v colmap
+colmap -h
+```
+
+Confirm that the first path points to `colmap-cli/bin` and the version is 4.1.1. Launch Studio from this terminal. For future sessions, add that folder to your user `PATH`.
+
+</details>
+
+### prior-pose-refine
+
+Download [prior-pose-refine b4529a7](https://github.com/KuoFengYuan/prior-pose-refine/tree/b4529a7ef6870d70ff111ccb4b1462b659343f3c). These commands work in Bash and PowerShell.
+
+```text
+git clone https://github.com/KuoFengYuan/prior-pose-refine.git "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine"
+git -C "$HOME/.local/share/lichtfeld-capture-bridge/prior-pose-refine" checkout --detach b4529a7ef6870d70ff111ccb4b1462b659343f3c
+```
 
 ## Development
 

@@ -28,6 +28,16 @@ MATCHING_EDGE = 768
 TRAINING_EDGE = 1104
 
 
+def find_colmap():
+    """An explicit choice comes first, then the copy from install.py, then PATH."""
+    chosen = os.environ.get("CAPTURE_BRIDGE_COLMAP")
+    if chosen:
+        return shutil.which(str(Path(chosen).expanduser()))
+    installed = Path.home() / ".local/share/lichtfeld-capture-bridge/colmap/bin" / (
+        "colmap.exe" if os.name == "nt" else "colmap")
+    return str(installed) if installed.is_file() else shutil.which("colmap")
+
+
 class InsufficientSupport(Exception):
     """Optional virtual camera refinement did not constrain enough poses."""
 
@@ -102,7 +112,7 @@ def refine(job, python, helper, cancel, status, run_command, *, panorama=False, 
 
     view_dir receives larger panorama faces for project_views. The caller owns it.
     """
-    colmap = shutil.which("colmap")
+    colmap = find_colmap()
     if not colmap:
         raise ValueError("Set up prior-pose-refine and COLMAP first.")
     work = job / "refined" / "work"

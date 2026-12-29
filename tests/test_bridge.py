@@ -337,7 +337,18 @@ class Inputs(unittest.TestCase):
             self.assertEqual(check("video", "loopmap", "none", "", "/a.mp4"), ("ffmpeg",))
             self.assertEqual(check("photos", "loopmap", "none", str(self.root / "typo")), ("loopmap",))
             self.assertEqual(check("spherical", "loopmap", "refine", "", "/a.360"), ("colmap", "refine", "ffmpeg"))
+            # install.py puts COLMAP next to the environment. An explicit choice replaces it.
+            installed = share / ("colmap/bin/colmap.exe" if os.name == "nt" else "colmap/bin/colmap")
+            add(installed)
+            self.assertEqual(models.find_colmap(), str(installed))
+            os.environ["CAPTURE_BRIDGE_COLMAP"] = "other"
+            self.assertIsNone(models.find_colmap())
+            tools["other"] = "/other/colmap"
+            self.assertEqual(models.find_colmap(), "/other/colmap")
+            del os.environ["CAPTURE_BRIDGE_COLMAP"]
+            installed.unlink()
             tools["colmap"] = "colmap"
+            self.assertEqual(models.find_colmap(), "colmap")
             add(share / "ffmpeg")
             add(share / "prior-pose-refine/prior_pose_refine.py")
             self.assertEqual(check("spherical", "loopmap", "refine", "", "/a.360"), ())

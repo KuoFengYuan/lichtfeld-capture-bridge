@@ -9,6 +9,7 @@ import tempfile
 
 from . import bridge
 from .worker.checkpoints import MODELS, verify
+from .worker.native_refine import find_colmap
 
 ENGINES = {"loopmap": "loopmap", "omega": "vggt-omega"}
 VIEWS = {"perspective": 1, "cube": 6, "lens": 8}
@@ -80,7 +81,7 @@ def _native_helper():
 
 def panorama_helper():
     helper = _native_helper()
-    if not helper or not helper.is_file() or not shutil.which("colmap"):
+    if not helper or not helper.is_file() or not find_colmap():
         raise ValueError("360° pose refinement needs the native prior-pose-refine helper and COLMAP.")
     return helper
 
@@ -90,10 +91,10 @@ def enhancement_resource(method, mode):
         return None
     if method == "refine" and mode in ("photos", "video"):
         helper = _native_helper()
-        if helper and helper.is_file() and shutil.which("colmap"):
+        if helper and helper.is_file() and find_colmap():
             return helper
         tool = shutil.which(os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
-        if not tool or not shutil.which("colmap"):
+        if not tool or not shutil.which("colmap"):  # The external script searches PATH itself.
             raise ValueError("Set up prior-pose-refine and COLMAP first.")
         return Path(tool).resolve()
     if method == "roma":
@@ -132,7 +133,7 @@ def missing_setup(mode, engine, enhancement="none", checkpoint="", source=""):
     if model in ENGINES and not checkpoint_file(model, checkpoint).is_file():
         missing.append(model)
     if enhancement == "refine" or enhancement.startswith("prior"):
-        if not shutil.which("colmap"):
+        if not find_colmap():
             missing.append("colmap")
         helper = _native_helper()
         # Only regular photos and video can fall back to the external script.

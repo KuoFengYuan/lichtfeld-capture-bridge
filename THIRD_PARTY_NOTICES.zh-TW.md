@@ -12,7 +12,7 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 
 ## 發布內容
 
-安裝包包含外掛原始碼、設定、文件與授權。未隨附 Studio 執行檔、其他外掛原始碼、外部模型程式、權重、FFmpeg 執行檔、相機 SDK、原始素材或訓練場景。再散布時請保留本聲明、GPL 全文及相關署名，標明修改，並遵守 GPL 對提供對應原始碼的要求。
+安裝包包含外掛原始碼、設定、文件與授權。未隨附 Studio 執行檔、其他外掛原始碼、外部模型程式、權重、FFmpeg 執行檔、相機 SDK、原始素材或訓練場景。下列選用元件由使用者執行 `install.py`，從原始來源下載。再散布時請保留本聲明、GPL 全文及相關署名，標明修改，並遵守 GPL 對提供對應原始碼的要求。
 
 ## 宿主程式與選用的背景程序
 
@@ -20,6 +20,7 @@ Capture Bridge 是獨立開發的 LichtFeld Studio 外掛。專案名稱與相�
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/LICENSE) 採用 GPL-3.0-or-later，另有 [NVIDIA GPU 函式庫例外](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/LICENSE-EXCEPTION.txt)。該例外依宿主程式的條款適用，重新散布前請查閱原文。
 - 宿主程式將 [AnyCalib](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/external/anycalib/MODEL_CARD.md)、[DA3METRIC-LARGE](https://github.com/MrNeRF/LichtFeld-Studio/blob/1080732c83ed9340e41ace52ed75515011e94c49/external/da3/MODEL_CARD.md) 的程式與權重標示為 Apache-2.0。Studio SLAM 預設採用稀疏追蹤。選用稠密深度與遮罩功能時會使用 Studio 自身的資源和設定。
 - 原始碼內的下載工具使用 [Hugging Face Hub](https://github.com/huggingface/huggingface_hub)（[Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE)）。[權重版本](worker/checkpoints.py)依官方檔案的大小與 SHA-256 驗證。ZIP 不含下載工具。
+- [安裝程式](install.py)在 Linux 下載 [micromamba 2.10.0](https://github.com/mamba-org/micromamba-releases/releases/tag/2.10.0-1)（[BSD-3-Clause](https://github.com/mamba-org/mamba/blob/main/LICENSE)），用來安裝 [conda-forge 的 COLMAP 套件](https://github.com/conda-forge/colmap-feedstock)及相依套件，完成後移除 micromamba。CUDA 版包含 NVIDIA 函式庫，適用其個別條款。Windows 則下載[官方 COLMAP 4.1.1 壓縮檔](https://github.com/colmap/colmap/releases/tag/4.1.1)。micromamba、Windows 壓縮檔和精修輔助程式都以固定的 SHA-256 驗證。
 - 本機程序使用 [PyTorch](https://github.com/pytorch/pytorch/blob/v2.9.1/LICENSE) (BSD), [SciPy](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt) (BSD), [OpenCV](https://github.com/opencv/opencv/blob/4.11.0/LICENSE) (Apache-2.0), [einops](https://github.com/arogozhnikov/einops/blob/main/LICENSE) (MIT), [Safetensors](https://github.com/huggingface/safetensors/blob/main/LICENSE) (Apache-2.0)、NumPy 和 Pillow。GPU 執行環境、驅動與套件各有條款，包含 [CUDA EULA](https://docs.nvidia.com/cuda/eula/)。
 - 六面和選用的雙鏡頭取景方向參考 [KuoFengYuan 的 SplatRig](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/src/splatrig/panorama.py)（[MIT](https://github.com/KuoFengYuan/splatrig/blob/7c446a5f52be8e59b2219935479d357217aa1199/LICENSE)）。Capture Bridge 自行實作重取樣、旋轉一致性檢查、深度取點與匯出。在獨立程序呼叫未修改的官方模型 API，無需其他外掛。
 

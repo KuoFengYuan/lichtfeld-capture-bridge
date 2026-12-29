@@ -351,7 +351,7 @@ class PanelTests(unittest.TestCase):
                 view.engine, view.enhancement = "loopmap", "refine"
                 view.source = "/photos"
                 self.missing.return_value = ("python", "loopmap")
-                self.assertEqual(step("local-models", warning=True), install)
+                self.assertEqual(step("install", warning=True), install)
                 self.missing.assert_any_call("photos", "loopmap", "refine", "", "/photos")
                 self.missing.return_value = ()
                 self.assertIn(terms, step("research-models"))

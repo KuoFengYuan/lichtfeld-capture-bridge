@@ -6,7 +6,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
 
 ## How to use
 
-[Install Capture Bridge](docs/setup.md#install) first. Open an **empty project** in Studio and select the **Capture Bridge** tab on the right. Follow the guide for your source, then [reconstruct and train](#reconstruct-and-train).
+[Install Capture Bridge](docs/setup.md#install) first: add the plugin in Studio, request LoopMap access and run one command. Open an **empty project** in Studio and select the **Capture Bridge** tab on the right. Follow the guide for your source, then [reconstruct and train](#reconstruct-and-train).
 
 **Guides** · [Photos](#photos) · [Video](#video) · [360° photos](#360-photos) · [360° video](#360-video)
 
@@ -71,7 +71,7 @@ Turn photos, video or 360° captures into a [COLMAP dataset](https://colmap.gith
     <td width="36%"><a href="docs/media/panel-360-video.png"><img src="docs/media/panel-360-video.png" alt="360° video selected with Studio SLAM and pose refinement"></a></td>
     <td>
 
-1. **Export one stitched video** from your camera’s app, upright and 2:1. [Any 360° camera works](docs/setup.md#360-cameras-and-formats), with MP4, MOV, MKV or AVI files. GoPro MAX2 recordings can skip the export: choose the original `.360`.
+1. **Export one stitched video** from your camera’s app, upright and 2:1. [Any 360° camera works](docs/setup.md#360-cameras-and-formats), with MP4, MOV, MKV or AVI files. An original GoPro MAX2 `.360` also works with [FFmpeg 9.1 or later](docs/setup.md#media-tools).
 2. **Choose the file.** Set **Source → 360 video**, then click **Browse**.
 3. **Keep Engine → Studio SLAM and Range → Full video.** It tracks the whole recording and needs no model weights.
 4. **Keep Enhancement → Pose refinement**, which adjusts the cameras after tracking.

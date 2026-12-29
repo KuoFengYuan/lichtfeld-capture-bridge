@@ -550,7 +550,7 @@ class NativeRefine(unittest.TestCase):
                 if fail[2]:
                     raise fail[2]("stage failed")
 
-        with (patch.object(native_refine.shutil, "which", return_value="colmap"),
+        with (patch.object(native_refine, "find_colmap", return_value="colmap"),
               patch.dict("os.environ", CAPTURE_BRIDGE_REFINE_DEVICE=mode, CUDA_VISIBLE_DEVICES=visible)):
             native_refine.refine(self.job, "python", self.job / "prior_pose_refine.py",
                                  cancel, self.events.append, execute, panorama=panorama,

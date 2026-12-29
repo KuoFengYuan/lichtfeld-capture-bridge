@@ -37,9 +37,9 @@ FILES = (
     "worker/planning.py", "worker/batching.py", "worker/sequence.py", "worker/geometry.py",
     "worker/enhance.py", "worker/native_refine.py", "worker/panorama.py", "worker/rig.py",
     "worker/calibration.py", "worker/depth_fusion.py", "worker/prior.py", "worker/progress.py",
-    "models.py", "providers.py", "LICENSE", "package_plugin.py",
+    "install.py", "models.py", "providers.py", "LICENSE", "package_plugin.py",
     "tests/test_geometry.py", "tests/test_batching.py", "tests/test_bridge.py", "tests/test_slam.py",
-    "tests/test_panorama.py", "tests/test_panel.py", "tests/demo_provider.py", "tests/make_fixture.py",
+    "tests/test_panorama.py", "tests/test_panel.py", "tests/test_install.py", "tests/demo_provider.py", "tests/make_fixture.py",
     "README.md", "README.zh-TW.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.zh-TW.md",
     "docs/design.md", "docs/design.zh-TW.md", "docs/setup.md", "docs/setup.zh-TW.md",
 )
