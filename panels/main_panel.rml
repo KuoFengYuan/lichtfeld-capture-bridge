@@ -48,7 +48,9 @@
         </div>
     </div>
     <div class="cb-actions" data-if="show_actions">
-        <div class="cb-reason" data-if="reason != ''">{{reason}}</div>
+        <div class="cb-reason" data-class-warning="warning" data-if="reason != ''">{{reason}}</div>
+        <button class="btn btn--secondary btn--full" data-if="guide_label != ''"
+                data-event-click="submit('guide')">{{guide_label}}</button>
         <button class="btn btn--primary btn--full" data-event-click="submit('build')"
                 data-attrif-disabled="!can_build">{{submit_label}}</button>
         <div class="cb-interactive" data-if="show_preview">

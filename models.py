@@ -14,6 +14,11 @@ ENGINES = {"loopmap": "loopmap", "omega": "vggt-omega"}
 VIEWS = {"perspective": 1, "cube": 6, "lens": 8}
 
 
+def shared(*parts):
+    """Worker environment, helpers and weights that stay in place when the plugin is updated."""
+    return Path.home().joinpath(".local/share/lichtfeld-capture-bridge", *parts)
+
+
 def default_limit(layout, engine):
     """A starting value for the optional frame limit. It never truncates a full source."""
     if layout == "perspective":
@@ -26,8 +31,7 @@ def image_edge(view_count):
 
 
 def worker_python():
-    home = Path.home() / ".local/share/lichtfeld-capture-bridge/venv"
-    default = home / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    default = shared("venv") / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     python = Path(os.environ.get("CAPTURE_BRIDGE_PYTHON", default)).expanduser()
     if not python.is_absolute() or not shutil.which(str(python)):
         raise ValueError("Set CAPTURE_BRIDGE_PYTHON to the Python executable in the model environment.")
@@ -35,13 +39,24 @@ def worker_python():
     return str(python)
 
 
+def weights_file(*parts):
+    """Prefer weights inside the plugin folder. The shared copy survives a Marketplace update."""
+    override = os.environ.get("CAPTURE_BRIDGE_WEIGHTS")
+    roots = [Path(override).expanduser()] if override else [Path(__file__).parent / "weights", shared("weights")]
+    paths = [root.absolute().joinpath(*parts) for root in roots]
+    return next((path for path in paths if path.is_file()), paths[-1])
+
+
+def checkpoint_file(engine, checkpoint=""):
+    key = ENGINES[engine]
+    return Path(checkpoint).expanduser() if checkpoint.strip() else weights_file(key, MODELS[key][2])
+
+
 def runtime(engine, checkpoint, acknowledged, cancel):
     if not acknowledged:
         raise PermissionError("Confirm the research terms for the selected model.")
-    key = ENGINES[engine]
-    _, _, filename, size, digest = MODELS[key]
-    root = Path(os.environ.get("CAPTURE_BRIDGE_WEIGHTS", Path(__file__).parent / "weights")).expanduser()
-    path = Path(checkpoint).expanduser() if checkpoint.strip() else root / key / filename
+    _, _, filename, size, digest = MODELS[ENGINES[engine]]
+    path = checkpoint_file(engine, checkpoint)
     if not path.is_file():
         raise ValueError(f"Select the authorized local checkpoint {filename}.")
     if not verify(path, size, digest, cancel):
@@ -60,7 +75,7 @@ def prepare_inputs(mode, source, job, fps, cap, cancel, start, *, end=0, status=
 def _native_helper():
     if "CAPTURE_BRIDGE_REFINE" in os.environ:
         return None
-    return Path.home() / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
+    return shared("prior-pose-refine/prior_pose_refine.py")
 
 
 def panorama_helper():
@@ -82,12 +97,55 @@ def enhancement_resource(method, mode):
             raise ValueError("Set up prior-pose-refine and COLMAP first.")
         return Path(tool).resolve()
     if method == "roma":
-        root = Path(os.environ.get("CAPTURE_BRIDGE_WEIGHTS", Path(__file__).parent / "weights"))
-        path = root.expanduser().absolute() / "roma" / "romav2.pt"
+        path = weights_file("roma", "romav2.pt")
         if not path.is_file():
             raise ValueError("Set up RoMa v2 and its local weights first.")
         return path
     raise ValueError("Unsupported enhancement for this source.")
+
+
+def _media_tools(mode, engine, source):
+    suffix = Path(source).suffix.lower()
+    if mode in ("photos", "dataset") or suffix == ".insv":
+        return ()
+    if mode == "panorama":
+        needs_encoder = engine == "studio"
+    elif suffix == ".360":
+        needs_encoder = engine == "studio" or not shared("ffmpeg").is_file()
+    else:
+        # Studio reads regular and stitched recordings itself unless they are trimmed.
+        needs_encoder = engine != "studio"
+    return ("ffprobe", "ffmpeg") if needs_encoder else ("ffprobe",)
+
+
+def missing_setup(mode, engine, enhancement="none", checkpoint="", source=""):
+    """List components this job would fail to find. Looks for files only, so the panel can call it."""
+    if mode == "dataset" or (engine != "studio" and engine not in ENGINES):
+        return ()
+    missing = []
+    model = "loopmap" if enhancement.endswith("_loopmap") else engine
+    if model in ENGINES or enhancement != "none":
+        try:
+            worker_python()
+        except ValueError:
+            missing.append("python")
+    if model in ENGINES and not checkpoint_file(model, checkpoint).is_file():
+        missing.append(model)
+    if enhancement == "refine" or enhancement.startswith("prior"):
+        if not shutil.which("colmap"):
+            missing.append("colmap")
+        helper = _native_helper()
+        # Only regular photos and video can fall back to the external script.
+        script = mode in ("photos", "video") and shutil.which(
+            os.environ.get("CAPTURE_BRIDGE_REFINE", "prior-pose-refine"))
+        if not (helper and helper.is_file()) and not script:
+            missing.append("refine")
+    if enhancement == "roma" and not weights_file("roma", "romav2.pt").is_file():
+        missing.append("roma")
+    if not all(shutil.which(os.environ.get("CAPTURE_BRIDGE_" + name.upper(), name))
+               for name in _media_tools(mode, engine, source)):
+        missing.append("ffmpeg")
+    return tuple(missing)
 
 
 def export_dataset(engine, source, job, mode, fps, limit, cancel, status, run_command, *,

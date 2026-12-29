@@ -13,7 +13,7 @@ def clock(seconds):
 def empty_summary():
     return dict(stage=1, source_label="", recon_label="", train_label="", title="", caption="", badge="",
                 activity_label="", show_actions=False, show_preview=False, show_track=False,
-                can_open=False, can_build=False, reason="", submit_label="", interactive_label="",
+                can_open=False, can_build=False, reason="", warning=False, guide_label="", submit_label="", interactive_label="",
                 preview_label="", preview_hint="", review_label="", review_hint="", track_label="",
                 progress_pct=-1, ready=False, alert=False,
                 key1="", value1="", key2="", value2="", key3="", value3="")

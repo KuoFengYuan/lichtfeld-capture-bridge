@@ -7,12 +7,13 @@ import time
 import lichtfeld as lf
 
 from ..bridge import DEFAULT_SAMPLE_FPS, MODES, sample_rate
-from ..models import ENGINES, VIEWS, default_limit, image_edge
+from ..models import ENGINES, VIEWS, default_limit, image_edge, missing_setup
 from ..providers import engines
 from ..reconstruction import adjacent_workspace
 from ..slam import SlamOptions
+from ..workflow import empty_project
 from .estimate import CaptureEstimate, Sampling
-from .localization import translator
+from .localization import guide_url, translator
 from .summary import activity, clock, empty_summary, summary
 
 
@@ -42,6 +43,16 @@ ENHANCEMENT_STEPS = {
     ),
     "roma": (("Checking feature support", "Loading RoMa v2"), ("RoMa matching", "RoMa extra points")),
 }
+# Component, its name in the panel and its section in docs/setup.md.
+SETUP = {
+    "python": ("model environment", "local-models"),
+    "loopmap": ("LoopMap weights", "local-checkpoints"),
+    "omega": ("VGGT-Omega weights", "local-checkpoints"),
+    "colmap": ("COLMAP", "install-colmap"),
+    "refine": ("prior-pose-refine", "pose-refinement"),
+    "roma": ("RoMa v2", "enhancements"),
+    "ffmpeg": ("FFmpeg", "media-tools"),
+}
 FINAL_STEP = ("Validating COLMAP dataset", "Poses refined", "Kept original face poses")
 
 
@@ -60,6 +71,8 @@ class CapturePanel(lf.ui.Panel):
         self._activity = []
         self._pending = self._scroll = self._last_stage = None
         self._actions = {}
+        self._guide = ""
+        self._setup = None, 0, ()
         self.mode = 0
         self.engine = "loopmap"
         self.engines_by_mode = {}
@@ -123,9 +136,12 @@ class CapturePanel(lf.ui.Panel):
         self._was_busy = flow.busy
 
     def submit(self, handle, event, args):
-        # Consume a click on the next draw, after Studio has committed edited fields.
         if not args or not self._header["show_actions"]:
             return
+        if args[0] == "guide":
+            lf.ui.open_url(guide_url(lf.ui.get_current_language(), self._guide))
+            return
+        # Consume a click on the next draw, after Studio has committed edited fields.
         self._pending = str(args[0])
         handle.request_update()
         lf.ui.request_redraw()
@@ -168,6 +184,8 @@ class CapturePanel(lf.ui.Panel):
                 ui.text_wrapped(f"{tr('Preparation')} {clock(flow.preparation_seconds)} · {imported}")
             if gpu := flow.reconstruction_summary.get("GPU"):
                 ui.text_wrapped(tr("Worker GPU") + " · " + gpu)
+            if flow.project and flow.message == "Training complete":
+                ui.text_wrapped(tr("Explore the trained scene in the 3D view. Files shows the project location."))
         else:
             ui.text_wrapped(tr(flow.message))
         if flow.cache_hits:
@@ -551,6 +569,8 @@ class CapturePanel(lf.ui.Panel):
                 ui.text_wrapped(tr("Use 3+ overlapping panoramas with prior-pose-refine."))
             else:
                 ui.text_wrapped(tr("Use 3+ overlapping views from one lens."))
+        elif self.enhancement == "none":
+            ui.text_wrapped(tr("Pose refinement usually gives sharper training results."))
         elif self.enhancement == "roma":
             ui.text_wrapped(tr("Experimental. Adds verified points and keeps camera poses fixed."))
         self.model_access(ui, tr, self.engine)
@@ -576,6 +596,10 @@ class CapturePanel(lf.ui.Panel):
             if (flow.state in ("working", "opening") and not flow.cancel.is_set()
                     and ui.button_styled(tr("Cancel reconstruction"), "secondary", (-1, 0))):
                 flow.cancel.set()
+            if flow.state == "working" and not flow.cancel.is_set():
+                ui.text_wrapped(tr("Keep this empty project open. The result opens here automatically.")
+                                if flow.auto_generation is not None else
+                                tr("When this finishes, open an empty project and click Import dataset."))
             return
         if flow.state in ("prepared", "ready", "done") and not self.result(ui, flow, tr):
             return
@@ -602,6 +626,35 @@ class CapturePanel(lf.ui.Panel):
             flow.history.clear()
         self.actions(flow, tr, mode, sampling, slam)
 
+    def missing(self, mode, enhancement, model):
+        """Look for the required components at most every two seconds, or when the job changes."""
+        job = mode, self.engine, enhancement, self.checkpoints.get(model, ""), self.source.strip()
+        previous, checked, missing = self._setup
+        if job != previous or time.monotonic() - checked >= 2:
+            missing = missing_setup(*job)
+            self._setup = job, time.monotonic(), missing
+        return missing
+
+    def next_step(self, tr, mode, invalid, missing, confirmed):
+        """Say what is left to do. Returns the text, whether it is a warning and the matching guide section."""
+        if not self.source.strip():
+            return {"photos": tr("Choose a folder of overlapping photos."),
+                    "video": tr("Choose a video."),
+                    "panorama": tr("Choose a folder of stitched 360° photos."),
+                    "spherical": tr("Choose a 360° video."),
+                    "dataset": tr("Choose a COLMAP folder with images and sparse."),
+                    "videos": tr("Choose a folder of overlapping videos.")}[mode], False, "how-to-use"
+        if invalid:
+            return invalid, True, ""
+        if missing:
+            names = tr(", ").join(tr(SETUP[name][0]) for name in missing)
+            return tr("Install first · {names}").format(names=names), True, SETUP[missing[0]][1]
+        if not confirmed:
+            return tr("Read the model terms, then tick Research use."), False, "research-models"
+        if mode != "dataset" and not empty_project(lf):
+            return tr("This project has content. Open an empty project to load the result automatically."), False, ""
+        return "", False, ""
+
     def actions(self, flow, tr, mode, sampling, slam):
         invalid = ""
         end = slam.end if slam else sampling.end
@@ -624,11 +677,15 @@ class CapturePanel(lf.ui.Panel):
         enhancement = self.enhancement if self.engine in ENGINES else self.panorama_option(mode)
         model = "loopmap" if enhancement.endswith("_loopmap") else self.engine
         confirmed = mode == "dataset" or model not in ENGINES or self.confirmed.get(model, False)
-        reason = tr("Confirm the research terms for the selected model.") if allowed and not confirmed else invalid
+        missing = self.missing(mode, enhancement, model) if allowed else ()
+        reason, warning, self._guide = self.next_step(tr, mode, invalid, missing, confirmed)
+        ready = allowed and confirmed and not missing
         interactive = slam is not None and mode != "photos"
         track = mode == "video" and slam is None
         self._actions = dict(
-            show_actions=True, can_build=allowed and confirmed, can_open=allowed, reason=reason,
+            show_actions=True, can_build=ready, can_open=allowed, reason=reason, warning=warning,
+            guide_label={"": "", "how-to-use": tr("How to use"),
+                         "research-models": tr("Model terms")}.get(self._guide, tr("Installation guide")),
             show_preview=interactive, show_track=track,
             submit_label=tr("Check dataset") if mode == "dataset" else tr("Reconstruct"),
             interactive_label=tr("Interactive · Studio Capture"), preview_label=tr("Live tracking"),
@@ -641,7 +698,7 @@ class CapturePanel(lf.ui.Panel):
             flow.track_video(lf, self.source)
             return
         preview = interactive and self._pending in ("preview", "review")
-        if preview or (self._pending == "build" and confirmed):
+        if preview or (self._pending == "build" and ready):
             flow.prepare(lf, mode, self.source, self.workspace if self.custom_workspace else "",
                          self.engine, sampling.fps, sampling.limit,
                          checkpoint="" if preview else self.checkpoints.get(model, ""),

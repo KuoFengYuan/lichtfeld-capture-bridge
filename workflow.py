@@ -157,7 +157,7 @@ class Workflow:
         self.state, self.message = "loading", "Waiting for Studio to load the training images"
 
     def save_preview(self, host):
-        self.state, self.message = "ready", "Review the scene and Studio training settings."
+        self.state, self.message = "ready", "Check the cameras and points in the 3D view, then start training."
         if self.project is None:
             return
         try:
@@ -190,7 +190,7 @@ class Workflow:
                 elif time.monotonic() - self.since < 10:
                     return
             if entry:
-                self.state, self.message = "ready", "Review the scene and Studio training settings."
+                self.state, self.message = "ready", "Check the cameras and points in the 3D view, then start training."
                 return
         except (AttributeError, OSError, RuntimeError, ValueError):
             pass

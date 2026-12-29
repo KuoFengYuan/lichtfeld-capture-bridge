@@ -12,7 +12,7 @@ English · [繁體中文](setup.zh-TW.md) · [Home](../README.md)
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
 
-3. Load **Capture Bridge** in **Plugin Marketplace**. See the [panel guide](../README.md#panel-guide) and check the [model terms](../THIRD_PARTY_NOTICES.md).
+3. Load **Capture Bridge** in **Plugin Marketplace**. See the [usage steps](../README.md#how-to-use) and check the [model terms](../THIRD_PARTY_NOTICES.md).
 
 ## Local models
 

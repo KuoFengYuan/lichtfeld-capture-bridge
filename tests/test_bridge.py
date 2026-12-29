@@ -304,6 +304,56 @@ class Inputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "RoMa"):
                 models.enhancement_resource("roma", "photos")
 
+    def test_missing_setup_agrees_with_the_components_a_job_loads(self):
+        share = self.root / ".local/share/lichtfeld-capture-bridge"
+        tools = {}
+
+        def add(path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+        with (patch.object(Path, "home", return_value=self.root), patch.dict(os.environ, clear=True),
+              patch.object(models, "__file__", str(self.root / "plugin/models.py")),
+              patch.object(models.shutil, "which", side_effect=tools.get)):
+            check = models.missing_setup
+            self.assertEqual(check("photos", "loopmap", "refine"), ("python", "loopmap", "colmap", "refine"))
+            self.assertEqual(check("photos", "omega", "roma"), ("python", "omega", "roma"))
+            self.assertEqual(check("spherical", "studio", "prior_loopmap", "", "/a.360"),
+                             ("python", "loopmap", "colmap", "refine", "ffmpeg"))
+            self.assertEqual(check("panorama", "studio", "rig", "", "/photos"), ("python", "ffmpeg"))
+            # These jobs use Studio alone.
+            for job in (("photos", "studio"), ("dataset", "loopmap"), ("photos", "capture_bridge.v1.custom"),
+                        ("spherical", "studio", "none", "", "/a.insv")):
+                self.assertEqual(check(*job), ())
+            self.assertEqual(check("video", "studio", "none", "", "/a.mp4"), ("ffmpeg",))
+            tools["ffprobe"] = "ffprobe"
+            self.assertEqual(check("video", "studio", "none", "", "/a.mp4"), ())
+
+            python = share / ("venv/Scripts/python.exe" if os.name == "nt" else "venv/bin/python")
+            tools[str(python)] = str(python)
+            weights = share / "weights/loopmap/model.safetensors"
+            add(weights)
+            self.assertEqual(models.checkpoint_file("loopmap"), weights)
+            self.assertEqual(check("video", "loopmap", "none", "", "/a.mp4"), ("ffmpeg",))
+            self.assertEqual(check("photos", "loopmap", "none", str(self.root / "typo")), ("loopmap",))
+            self.assertEqual(check("spherical", "loopmap", "refine", "", "/a.360"), ("colmap", "refine", "ffmpeg"))
+            tools["colmap"] = "colmap"
+            add(share / "ffmpeg")
+            add(share / "prior-pose-refine/prior_pose_refine.py")
+            self.assertEqual(check("spherical", "loopmap", "refine", "", "/a.360"), ())
+            os.environ["CAPTURE_BRIDGE_REFINE"] = "external"
+            self.assertEqual(check("photos", "loopmap", "refine"), ("refine",))
+            tools["external"] = "external"
+            self.assertEqual(check("photos", "loopmap", "refine"), ())
+            self.assertEqual(check("panorama", "loopmap", "refine", "", "/photos"), ("refine",))
+
+            # Weights inside the plugin folder come first. An explicit setting replaces both.
+            local = self.root / "plugin/weights/loopmap/model.safetensors"
+            add(local)
+            self.assertEqual(models.checkpoint_file("loopmap"), local)
+            os.environ["CAPTURE_BRIDGE_WEIGHTS"] = str(self.root / "other")
+            self.assertEqual(check("photos", "loopmap"), ("loopmap",))
+
     def test_installed_refiner_and_external_override(self):
         helper = self.root / ".local/share/lichtfeld-capture-bridge/prior-pose-refine/prior_pose_refine.py"
         helper.parent.mkdir(parents=True)

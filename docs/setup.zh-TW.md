@@ -12,7 +12,7 @@
 | Linux | `python3 package_plugin.py` | `~/.lichtfeld/plugins/` |
 | Windows | `py package_plugin.py` | `%USERPROFILE%\.lichtfeld\plugins` |
 
-3. 在 **Plugin Marketplace** 載入 **Capture Bridge**。參閱[介面操作](../README.zh-TW.md#介面操作)與[模型條款](../THIRD_PARTY_NOTICES.zh-TW.md)。
+3. 在 **Plugin Marketplace** 載入 **Capture Bridge**。參閱[使用步驟](../README.zh-TW.md#使用步驟)與[模型條款](../THIRD_PARTY_NOTICES.zh-TW.md)。
 
 ## 本機模型
 

@@ -1,6 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Plugin-owned labels. Pass technical diagnostics from Studio and media tools through."""
 
+from urllib.parse import quote
+
+SITE = "https://github.com/KuoFengYuan/lichtfeld-capture-bridge/blob/main/"
+# English heading anchor: page and matching heading anchor in the Traditional Chinese version.
+GUIDES = {
+    "how-to-use": ("README", "使用步驟"),
+    "research-models": ("THIRD_PARTY_NOTICES", "研究模型"),
+    "local-models": ("docs/setup", "本機模型"),
+    "local-checkpoints": ("docs/setup", "本機權重"),
+    "install-colmap": ("docs/setup", "安裝-colmap"),
+    "pose-refinement": ("docs/setup", "姿態精修"),
+    "enhancements": ("docs/setup", "重建強化"),
+    "media-tools": ("docs/setup", "影音工具"),
+}
+
 _ZH_TW = {
     "Reconstruction": "重建",
     "Source": "來源",
@@ -145,6 +160,28 @@ _ZH_TW = {
     "Use approved weights for noncommercial research only.": "請使用已核准的權重，僅限非商業研究。",
     "Research use": "確認研究用途",
     "Confirm the research terms for the selected model.": "請先確認所選模型的研究使用條款。",
+    "Read the model terms, then tick Research use.": "請先閱讀模型條款，再勾選「確認研究用途」。",
+    "Model terms": "模型條款",
+    "How to use": "使用步驟",
+    "Installation guide": "安裝說明",
+    "Choose a folder of overlapping photos.": "請選擇照片資料夾，照片之間要有重疊。",
+    "Choose a video.": "請選擇影片。",
+    "Choose a folder of stitched 360° photos.": "請選擇已拼接的 360° 照片資料夾。",
+    "Choose a 360° video.": "請選擇 360° 影片。",
+    "Choose a COLMAP folder with images and sparse.": "請選擇含 images 和 sparse 的 COLMAP 資料夾。",
+    "Choose a folder of overlapping videos.": "請選擇影片資料夾，影片之間的視野要有重疊。",
+    "Install first · {names}": "請先安裝 · {names}",
+    ", ": "、",
+    "model environment": "模型環境",
+    "LoopMap weights": "LoopMap 權重",
+    "VGGT-Omega weights": "VGGT-Omega 權重",
+    "This project has content. Open an empty project to load the result automatically.":
+        "目前的專案已有內容。改用空白專案，完成後才會自動載入結果。",
+    "Keep this empty project open. The result opens here automatically.": "請保留這個空白專案，完成後會自動載入結果。",
+    "When this finishes, open an empty project and click Import dataset.": "完成後請開啟空白專案，再按「匯入資料集」。",
+    "Pose refinement usually gives sharper training results.": "開啟姿態精修，訓練結果通常更清晰。",
+    "Explore the trained scene in the 3D view. Files shows the project location.":
+        "可在 3D 畫面檢視訓練結果。專案存放位置請看「檔案位置」。",
     "Avoid seams": "避開接縫",
     "Use eight views away from the MAX2 stitch lines.": "使用八個視角避開 MAX2 的拼接線。",
     "Eight lens views omit parts of the sphere, including the ground.": "八個避縫視角只涵蓋部分球面，會略過地面。",
@@ -301,7 +338,7 @@ _ZH_TW = {
     "Cancelled": "已取消",
     "COLMAP dataset prepared. Import into an empty project.": "已備妥 COLMAP 資料集。請匯入空白專案。",
     "Waiting for Studio to load the training images": "等待 Studio 載入訓練影像",
-    "Review the scene and Studio training settings.": "請檢查場景與 Studio 訓練設定。",
+    "Check the cameras and points in the 3D view, then start training.": "請先在 3D 畫面檢查相機和點雲，再開始訓練。",
     "Starting Gaussian splat training": "正在啟動高斯潑濺訓練",
     "Save your work and open an empty project before importing.": "請先儲存工作並開啟空白專案，再匯入資料。",
     "Resolve the output conflict in Studio before training.": "請先在 Studio 解決輸出衝突，再開始訓練。",
@@ -311,7 +348,16 @@ _ZH_TW = {
 }
 
 
+def _chinese(language):
+    return language.lower().replace("_", "-").split("-")[0] == "zh"
+
+
 def translator(language):
-    if language.lower().replace("_", "-").split("-")[0] == "zh":
+    if _chinese(language):
         return lambda text: _ZH_TW.get(text, text)
     return str
+
+
+def guide_url(language, section):
+    page, heading = GUIDES[section]
+    return SITE + page + (".zh-TW.md#" + quote(heading) if _chinese(language) else ".md#" + section)

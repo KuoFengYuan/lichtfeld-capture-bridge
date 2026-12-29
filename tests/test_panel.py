@@ -5,11 +5,13 @@ import ast
 from importlib.util import module_from_spec, spec_from_file_location
 from itertools import product
 from pathlib import Path
+import re
 from string import Formatter
 import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import unquote
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +86,8 @@ class PanelTests(unittest.TestCase):
         modules.start()
         self.addCleanup(modules.stop)
         spec.loader.exec_module(self.plugin)
+        # Most tests assume a complete installation, whatever this computer has.
+        self.missing = self.plugin.panels.main_panel.missing_setup = Mock(return_value=())
 
     @staticmethod
     def form():
@@ -300,7 +304,7 @@ class PanelTests(unittest.TestCase):
         self.assertFalse(view._actions["can_build"])
         view.source = "/photos"
         view.controls(ui, flow, str)
-        self.assertIn("Confirm", view._actions["reason"])
+        self.assertIn("Research use", view._actions["reason"])
         view.mode, view.source, view.engine = 3, "/movie.360", "studio"
         view.video_range, view.start, view.end = 1, 10, 4
         view.controls(ui, flow, str)
@@ -311,6 +315,87 @@ class PanelTests(unittest.TestCase):
         view.controls(ui, flow, str)
         flow.prepare.assert_not_called()
         self.assertEqual(view._actions["reason"], "Choose a directory for the workspace.")
+
+    def test_first_run_names_each_remaining_step_and_opens_its_guide(self):
+        localization = self.plugin.panels.localization
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.prepare = Mock()
+        view.enhancement = "refine"
+        for language, how, install, terms, content in (
+                ("en", "Choose a folder", "Install first · model environment, LoopMap weights", "model terms", "empty project"),
+                ("zh", "請選擇照片", "請先安裝 · 模型環境、LoopMap 權重", "模型條款", "空白專案")):
+            tr = localization.translator(language)
+            self.lf.ui.get_current_language.return_value = language
+
+            def step(section, *, warning=False, can_build=False):
+                view._setup = None, 0, ()
+                view._pending = "build"
+                view.controls(ui, flow, tr)
+                view.update_summary(flow, tr)
+                self.assertEqual((view._header["warning"], view._header["can_build"]), (warning, can_build))
+                self.assertEqual(bool(view._header["guide_label"]), bool(section))
+                self.assertEqual(flow.prepare.called, can_build)
+                flow.prepare.reset_mock()
+                if section:
+                    view.submit(Mock(), None, ["guide"])
+                    self.lf.ui.open_url.assert_called_with(localization.guide_url(language, section))
+                return view._header["reason"]
+
+            with self.subTest(language=language):
+                view.source, view.confirmed = "", {}
+                self.assertIn(how, step("how-to-use"))
+                view.source = "/photos"
+                self.missing.return_value = ("python", "loopmap")
+                self.assertEqual(step("local-models", warning=True), install)
+                self.missing.assert_called_with("photos", "loopmap", "refine", "", "/photos")
+                self.missing.return_value = ()
+                self.assertIn(terms, step("research-models"))
+                view.confirmed["loopmap"] = True
+                # Content in the open project delays the import. It does not block the job.
+                self.lf.project_is_dirty.return_value = True
+                self.assertIn(content, step("", can_build=True))
+                for name in ("project_is_dirty", "project_has_path", "has_scene", "has_trainer"):
+                    getattr(self.lf, name).return_value = False
+                self.assertEqual(step("", can_build=True), "")
+
+    def test_setup_is_checked_again_after_a_change_or_two_seconds(self):
+        view = self.plugin.CapturePanel()
+        view.source = "/photos"
+        clock = self.plugin.panels.main_panel.time
+        with patch.object(clock, "monotonic", return_value=100) as now:
+            self.missing.return_value = ("colmap",)
+            for _ in range(3):
+                self.assertEqual(view.missing("photos", "refine", "loopmap"), ("colmap",))
+            self.missing.assert_called_once()
+            view.missing("photos", "none", "loopmap")
+            self.assertEqual(self.missing.call_count, 2)
+            self.missing.return_value = ()
+            now.return_value = 102
+            self.assertEqual(view.missing("photos", "none", "loopmap"), ())
+
+    def test_guide_links_match_headings_in_both_languages(self):
+        localization, panel = self.plugin.panels.localization, self.plugin.panels.main_panel
+        self.assertLessEqual({section for _, section in panel.SETUP.values()}, localization.GUIDES.keys())
+        for section in localization.GUIDES:
+            for language in ("en", "zh"):
+                with self.subTest(section=section, language=language):
+                    page, _, anchor = localization.guide_url(language, section).partition("#")
+                    self.assertTrue(page.startswith(localization.SITE))
+                    text = (ROOT / page.removeprefix(localization.SITE)).read_text(encoding="utf-8")
+                    titles = re.findall(r"^#{1,6} (.+)$", text, re.M)
+                    self.assertIn(unquote(anchor), {title.lower().replace(" ", "-") for title in titles})
+
+    def test_running_job_says_where_the_result_will_open(self):
+        view, flow, ui = self.plugin.CapturePanel(), self.plugin.Workflow(), self.form()
+        flow.state = "working"
+        for generation, text in ((3, "opens here automatically"), (None, "click Import dataset")):
+            flow.auto_generation = generation
+            view.controls(ui, flow, str)
+            self.assertIn(text, ui.text_wrapped.call_args.args[0])
+        ui.reset_mock()
+        flow.cancel.set()
+        view.controls(ui, flow, str)
+        ui.text_wrapped.assert_not_called()
 
     def test_submit_uses_current_inputs_once_and_ignores_stale_clicks(self):
         self.plugin.on_load()
@@ -737,6 +822,10 @@ class PanelTests(unittest.TestCase):
             view.result(ui, flow, tr)
             self.assertEqual([c.args[0] for c in ui.text_wrapped.call_args_list],
                              [timing, device + " · Example GPU"])
+            flow.project = Path("/run/scene.licht")
+            view.result(ui, flow, tr)
+            self.assertIn(tr("Files"), ui.text_wrapped.call_args.args[0])
+            flow.project = None
 
     def test_training_state_reports_real_iterations_and_errors(self):
         flow = self.plugin.Workflow()
