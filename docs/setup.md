@@ -183,7 +183,7 @@ The plugin reads the stitched picture, not the camera model. If the camera or it
 
 Export the full 360° view. A reframed clip shows only part of it and belongs under **Source → Video**.
 
-**Files we checked** · Photos as JPG, PNG, TIFF, BMP and WebP. Video as H.264 MP4 and MKV, 8-bit and 10-bit H.265, ProRes MOV and Motion JPEG AVI. A 15520 × 7760 photo also passed the view projection. These files were converted from one recording or generated. Among the cameras, only GoPro MAX2 has been tested with its own footage.
+**Files we checked** · Photos as JPG, PNG, TIFF, BMP and WebP. Video as H.264 MP4 and MKV, 8-bit H.265 MOV, 10-bit H.265 MP4, ProRes MOV and Motion JPEG AVI. A six-second clip in each video format was reconstructed with both Studio SLAM and LoopMap. A 15520 × 7760 photo also passed the view projection. These files were converted from one recording or generated. Among the cameras, only GoPro MAX2 has been tested with its own footage.
 
 **Not read directly** · `.osv`, `.insp`, GoPro MAX `.360`, untested MAX2 recording modes and unstitched dual-fisheye video. Export a stitched 2:1 file first.
 
